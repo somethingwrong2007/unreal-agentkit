@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "UE code pipeline",
-    "description": "Build Unreal targets headless under a per-module lock, run headless editor commandlets or Python, and export Blueprints as structured JSON or Markdown for C++ translation.",
+    "title": "Unreal AgentKit",
+    "description": "Let an agent build, read and edit an Unreal project without keeping the editor open: structured build diagnostics, symbol navigation and engine API lookup, structural C++ edits, Blueprint and data-asset export, headless verification. Twenty-one tools.",
     "detail": "docs/DETAIL.md"
   }
 }

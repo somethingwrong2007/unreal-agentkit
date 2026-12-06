@@ -1,4 +1,4 @@
-# UE code pipeline
+# Unreal AgentKit — contracts and mechanics
 
 Headless Unreal orchestration for translating Blueprints into C++: build a target,
 run a headless editor session, and export a Blueprint as data an agent can read.

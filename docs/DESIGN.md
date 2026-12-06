@@ -1,4 +1,4 @@
-# Design
+# Unreal AgentKit — design notes
 
 Status: implemented. Every claim below is either measured on this machine or cites the
 engine / package source that justifies it.

@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "UE 代码流水线",
-    "description": "按模块加锁无头编译虚幻目标，运行无头编辑器 commandlet 或 Python，并把蓝图导出为便于翻译成 C++ 的结构化 JSON 或 Markdown。",
+    "title": "Unreal AgentKit",
+    "description": "让智能体在不开编辑器的情况下读写虚幻工程：结构化编译诊断，符号导航与引擎 API 查询，结构化 C++ 编辑，蓝图与数据资产导出，无头自动化验证。共 21 个工具。",
     "detail": "docs/DETAIL.md"
   }
 }
