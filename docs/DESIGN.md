@@ -465,6 +465,37 @@ class name at runtime — the `spawner` expression must come from the caller.
 is reported as *"this edit did not affect anything the assertions cover"* — the silence that hides
 "changed but not better".
 
+## 4z-c. Reading a DataAsset whose class came from a Blueprint
+
+A DataAsset built from a Blueprint keeps its fields as **Blueprint variables**. UE's Python wrapper
+exposes only C++-reflected properties as attributes, so a `dir()`-based walk finds none of them and the
+asset reads as "zero properties" — indistinguishable from an empty asset.
+
+The names are recoverable and so are the values, just not from the same place:
+
+1. **Names** come from the class package. `DA_QuadData`'s class is `PDA_QuadData_C`, so the parser
+   reads `PDA_QuadData.uasset` beside it and gets `Map_QuadConfig: TMap<FString, QuadConfig>` and
+   `Map_QuadIcon: TMap<FString, Texture2D*>`.
+2. **Values** come from the editor by name: `get_editor_property('Map_QuadConfig')` resolves through
+   reflection even though the attribute is invisible to `dir()`. Verified: 9 entries, not zero.
+
+### What the values needed
+
+Three accessors, in order, because each one covers what the previous cannot:
+
+- a **TMap** is not a `dict` — it has `items()` but `isinstance(v, dict)` is false, so it was being
+  reported as an opaque object;
+- a **Blueprint struct** answers `to_dict()` with an empty dict, and `get_editor_property` refuses its
+  fields. Only `export_text()` carries the values, as
+  `(Quad_22_<guid>=(Mass_31_<guid>=90.000000,…))`;
+- so the text is parsed back into a dict, with the engine's generated `_NN_<32 hex>` suffix stripped
+  from each name. The remaining name is the author's own — `MaxPropsD` really is what that Blueprint
+  struct calls the field, not a truncation.
+
+Result on the asset that started this: two properties, nine entries each, with the per-drone numbers
+(`Mass`, `MaxPropsD`, `AreaScaling`) and texture paths, and the whole result still survives a JSON
+round trip.
+
 ## 4z-b. A result the registry refuses to carry
 
 A caller reported `ue_data_export` returning "value is not lossless JSON" on one DataAsset, twice,

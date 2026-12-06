@@ -15,6 +15,92 @@ R = {"action": "", "steps": [], "warnings": [], "errors": [], "properties": []}
 MAX_VALUE_CHARS = 400
 MAX_DEPTH = 3
 
+# Unreal mangles struct field names in generated text: `Mass_31_B0784F5F4C04B5A9F4A08FBB9DF1339B`.
+# The trailing guid is an editor artefact, not part of the name a reader wants.
+import re as _re
+_MANGLED = _re.compile(r"_\d+_[0-9A-Fa-f]{32}$")
+
+
+def parse_ue_text(text, depth=0):
+    """Parse Unreal's struct text form into dict/list/scalar.
+
+    export_text() is the only accessor that works on a StructBase whose fields are not reachable
+    through get_editor_property, and it is unambiguous: `(a=1,b=(c=2),d="x",e)` . Field names are
+    cleaned because the engine appends a generated suffix to them.
+    """
+    if depth > 6:
+        return text
+    i = 0
+    n = len(text)
+
+    def parse_value():
+        nonlocal i
+        while i < n and text[i] in " \t\r\n":
+            i += 1
+        if i >= n:
+            return None
+        ch = text[i]
+        if ch == '(':
+            return parse_struct()
+        if ch == '"':
+            i += 1
+            buf = []
+            while i < n and text[i] != '"':
+                if text[i] == '\\' and i + 1 < n:
+                    i += 1
+                buf.append(text[i])
+                i += 1
+            i += 1
+            return ''.join(buf)
+        start = i
+        while i < n and text[i] not in ',()':
+            i += 1
+        token = text[start:i].strip()
+        try:
+            return int(token)
+        except Exception:
+            try:
+                return float(token)
+            except Exception:
+                return token
+
+    def parse_struct():
+        nonlocal i
+        i += 1  # (
+        out = {}
+        while i < n:
+            while i < n and text[i] in " \t\r\n,":
+                i += 1
+            if i >= n:
+                break
+            if text[i] == ')':
+                i += 1
+                return out
+            start = i
+            while i < n and text[i] not in '=,()':
+                i += 1
+            key = text[start:i].strip()
+            if i < n and text[i] == '=':
+                i += 1
+                out[clean_field_name(key)] = parse_value()
+            elif key:
+                # A bare token is a flag on the struct (rare) — keep it as true rather than dropping it.
+                out[clean_field_name(key)] = True
+            else:
+                # No key and no '=': the scanner is looking at a character it does not consume
+                # (an unnamed nested value, or a stray separator). Advancing is what keeps this
+                # from looping forever on input it does not fully understand.
+                i += 1
+        return out
+
+    return parse_value()
+
+
+def clean_field_name(name):
+    if not isinstance(name, str):
+        return str(name)
+    return _MANGLED.sub("", name)
+
 
 def describe(value, depth=0):
     """Render one reflected value as JSON-safe data, bounded in both size and depth."""
@@ -38,6 +124,45 @@ def describe(value, depth=0):
             return {"kind": "object_ref", "value": path}
     except Exception:
         pass
+
+    # A struct wrapper exposes to_dict(); its fields are not reachable through
+    # get_editor_property, so this is the only way to see the values.
+    if hasattr(value, "to_dict") and callable(getattr(value, "to_dict", None)):
+        try:
+            raw = value.to_dict()
+            if isinstance(raw, dict) and len(raw) > 0:
+                fields = []
+                for name, item in list(raw.items())[:24]:
+                    fields.append({"name": clean_field_name(name), "value": describe(item, depth + 1)})
+                return {"kind": "struct", "type": type(value).__name__, "fields": fields}
+        except Exception:
+            pass
+
+    # Fall back to Unreal's own text export, parsed back into fields: on a StructBase whose fields
+    # get_editor_property cannot reach, this is the only accessor that carries the values.
+    if hasattr(value, "export_text") and callable(getattr(value, "export_text", None)):
+        try:
+            text = value.export_text()
+            parsed = parse_ue_text(text)
+            if isinstance(parsed, dict) and len(parsed) > 0:
+                fields = [{"name": k, "value": describe(v, depth + 1)} for k, v in list(parsed.items())[:24]]
+                # The names are the struct's own: a Blueprint struct keeps the author's spelling,
+                # so nothing here needs shortening or cleanup beyond the generated suffix.
+                return {"kind": "struct", "type": type(value).__name__, "fields": fields,
+                        "source": "text_export"}
+            return {"kind": "struct_text", "type": type(value).__name__, "value": text[:MAX_VALUE_CHARS]}
+        except Exception:
+            pass
+
+    # UE returns TMap as its own type: it supports items() but is not a dict.
+    if hasattr(value, "items") and callable(getattr(value, "items", None)):
+        entries = []
+        try:
+            for key, item in list(value.items())[:24]:
+                entries.append({"key": describe(key, depth + 1), "value": describe(item, depth + 1)})
+        except Exception:
+            return {"kind": "other", "type": type(value).__name__, "value": str(value)[:MAX_VALUE_CHARS]}
+        return {"kind": "map", "entries": entries, "count": len(value)}
 
     if isinstance(value, (list, tuple)):
         items = [describe(v, depth + 1) if depth < MAX_DEPTH else {"kind": "truncated"}
@@ -124,6 +249,23 @@ else:
                 R["className"] = str(asset.get_class().get_name())
                 R["classPath"] = str(asset.get_class().get_path_name())
                 R["properties"] = dump_properties(asset)
+
+                # A Blueprint-class asset keeps its fields as Blueprint variables, which the dir()
+                # walk cannot see. The names come from the class package (read offline by the caller)
+                # and get_editor_property resolves them by reflection.
+                wanted = req.get("names") or []
+                if len(R["properties"]) == 0 and isinstance(wanted, list) and len(wanted) > 0:
+                    named = []
+                    for name in wanted[:200]:
+                        if not isinstance(name, str):
+                            continue
+                        try:
+                            named.append({"name": name, "value": describe(asset.get_editor_property(name))})
+                        except Exception as e:
+                            R["warnings"].append("could not read %s: %s" % (name, str(e)[:120]))
+                    if len(named) > 0:
+                        R["properties"] = named
+                        R["readByName"] = True
 
                 # A DataAsset whose class came from a Blueprint stores its fields as Blueprint
                 # variables. UE's Python wrapper only exposes C++-reflected properties as attributes,

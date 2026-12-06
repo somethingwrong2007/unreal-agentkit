@@ -18,8 +18,10 @@ import { defineTool } from '../lib/tool-kit.js'
 import { inspectUproject } from '../lib/engine.js'
 import { parseAssetReference, resolveAssetFile } from '../bp/asset-path.js'
 import { normalizeAuthoringTable, renderTableMarkdown, describeInspectedAsset, sanitizeForWire } from '../lib/data-export.js'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { parsePackageOffline, primaryObjectOf, parserAvailable, cookedWarning } from '../lib/uasset-offline.js'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { parsePackageOffline, primaryObjectOf, cookedWarning } from '../lib/uasset-offline.js'
+import { parseBlueprintFile } from '../bp/wasm-parser.js'
+import { normalizeBlueprint } from '../bp/normalize.js'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -436,7 +438,11 @@ export function registerDataExportEditorTool(ctx, deps) {
           }
         }
 
-        return sanitizeForWire(await dumpThroughEditor(args, project, deps))
+        // A Blueprint-class asset stores its fields as Blueprint variables, which the editor's
+        // dir()-based walk cannot see. Their names live in the class package, so read them first and
+        // let the editor resolve each by reflection.
+        const names = await blueprintsVariableNames(resolved.uassetPath)
+        return sanitizeForWire(await dumpThroughEditor(args, project, deps, names))
       } catch (error) {
         return {
           success: false,
@@ -578,7 +584,7 @@ async function dumpOffline(args, file) {
  * @param {{ runEditorSession: (args: any) => Promise<any>, defaultTimeoutSeconds?: number }} deps
  * @returns {Promise<any>}
  */
-async function dumpThroughEditor(args, project, deps) {
+async function dumpThroughEditor(args, project, deps, names = []) {
   const timeoutSeconds = args.timeoutSeconds ?? deps.defaultTimeoutSeconds ?? 600
   const workDir = mkdtempSync(join(tmpdir(), 'ue-data-export-'))
   try {
@@ -590,6 +596,7 @@ async function dumpThroughEditor(args, project, deps) {
       action: 'dump',
       assetPath: args.assetPath ?? '',
       resultPath,
+      names,
     }), 'utf8')
 
     const session = await deps.runEditorSession({
@@ -656,4 +663,81 @@ async function dumpThroughEditor(args, project, deps) {
   } finally {
     rmSync(workDir, { recursive: true, force: true })
   }
+}
+
+/**
+ * The Blueprint variable names of an asset whose class came from a Blueprint.
+ *
+ * A DataAsset built from a Blueprint keeps its fields as Blueprint variables, and UE's Python wrapper
+ * exposes only C++-reflected properties as attributes — so the editor's `dir()` walk finds none of
+ * them while `get_editor_property(name)` reads them fine. The names therefore have to come from
+ * somewhere else, and the class package already has them: this reads that package offline.
+ *
+ * The class package is looked for beside the asset first (`PDA_X.uasset` next to `DA_X.uasset`), which
+ * is where Unreal's own conventions put it, and only then by a bounded search of `Content`.
+ *
+ * @param {string} uassetPath
+ * @returns {Promise<string[]>}
+ */
+async function blueprintsVariableNames(uassetPath) {
+  try {
+    const parsed = await parsePackageOffline({ file: uassetPath })
+    if (parsed.kind !== 'ok') return []
+    const primary = primaryObjectOf(parsed.document)
+    if (primary === null || !primary.className.endsWith('_C')) return []
+
+    const classPath = await findClassPackage(uassetPath, primary.className.slice(0, -2))
+    if (classPath === null) return []
+
+    const record = await parseBlueprintFile(classPath)
+    const first = record.projection?.blueprints?.[0]
+    if (first === undefined) return []
+    const { document } = normalizeBlueprint({
+      record: first,
+      assetPath: classPath,
+      includeInherited: true,
+      source: 'uasset',
+    })
+    return (document.variables ?? []).map((variable) => String(variable.name ?? '')).filter((name) => name.length > 0)
+  } catch {
+    // Names are an optimisation for reading values; failing to find them must not fail the dump.
+    return []
+  }
+}
+
+/**
+ * @param {string} uassetPath
+ * @param {string} className
+ * @returns {Promise<string|null>}
+ */
+async function findClassPackage(uassetPath, className) {
+  const directory = dirname(uassetPath)
+  const beside = join(directory, `${className}.uasset`)
+  if (existsSync(beside)) return beside
+
+  // Bounded fallback: the class may live in another folder. Content trees are large, so this walks
+  // with a depth and hit budget rather than searching the whole project.
+  let budget = 4000
+  const walk = (current, depth) => {
+    if (budget <= 0 || depth > 8) return null
+    let entries
+    try {
+      entries = readdirSync(current, { withFileTypes: true })
+    } catch {
+      return null
+    }
+    for (const entry of entries) {
+      if (budget <= 0) return null
+      if (entry.isDirectory()) {
+        const found = walk(join(current, entry.name), depth + 1)
+        if (found !== null) return found
+        continue
+      }
+      budget -= 1
+      if (entry.name === `${className}.uasset`) return join(current, entry.name)
+    }
+    return null
+  }
+  const contentRoot = uassetPath.replace(/[\\/]Content[\\/].*$/, (match) => match.slice(0, match.indexOf('Content') + 'Content'.length))
+  return existsSync(contentRoot) ? walk(contentRoot, 0) : null
 }
