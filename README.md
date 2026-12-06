@@ -6,13 +6,7 @@ without keeping the editor open**.
 It is a [DeepSeek Harness](https://github.com/deepseek-ai) bundle plugin. Every tool works headlessly:
 no MCP server, no live editor session, no T3D dumps, no LLM calls inside the tools.
 
-```
-ue_compile     build one target, return structured diagnostics (file / line / code), not a wall of text
-ue_navigate    where a symbol is defined, everywhere it is called, what inherits it — without grep
-ue_api         the exact signature of an engine call, from the installed engine's own headers
-ue_edit        structural C++ edits: UPROPERTY, UFUNCTION, interfaces, delegates, replication, Slate
-ue_blueprint_export  a Blueprint's graph as data for C++ translation
-```
+The full inventory is [below](#the-tools).
 
 ## Why it exists
 
@@ -33,6 +27,66 @@ The tools attack that directly:
 - **edit** encodes the shapes with exactly one correct form (an interface's dual class, a dynamic
   delegate's macro suffix, the three places a replicated property must appear), and **claims** every
   file it writes so a later build can attribute errors back to the change that caused them.
+
+## The tools
+
+Twenty-one tools, grouped by what you reach for them to do.
+
+**Build and run** — everything runs headless; nothing needs an editor open.
+
+| tool | what it does |
+| --- | --- |
+| `ue_compile` | Build one target with UnrealBuildTool, return structured diagnostics (file, line, code), group them by file, and detect a module whose dependency is missing. Decodes GBK compiler output, and says so when a build fails with no diagnostic at all. |
+| `ue_editor_session` | Run `UnrealEditor-Cmd` for one commandlet or one Python script, with the script path checked before the engine is started. |
+| `ue_verify` | Run automation tests headlessly and return a pass/fail list with the runtime errors that failed them. |
+| `ue_log` | Read the project's logs: list files, read a slice with a resumable byte cursor, follow the live log, or summarise what repeats. |
+
+**Understand the C++** — a cached symbol index, so the agent stops grepping.
+
+| tool | what it does |
+| --- | --- |
+| `ue_project` | One call for the shape of a project: modules, targets, engine, plugins, obvious hazards. |
+| `ue_symbols` | The reflected surface of a type: parent class, every `UPROPERTY`/`UFUNCTION` with specifiers, includes to copy. |
+| `ue_navigate` | Definition, every reference classified read/write, callers to depth 5, inheritance chain, and what breaks if a file changes. |
+| `ue_read_symbol` | One symbol's body plus its callers' signatures — the impact of an edit without reading the file. |
+| `ue_similar` | Prior art: which existing classes already solve a similar problem, ranked with reasons. |
+
+**Write the C++**
+
+| tool | what it does |
+| --- | --- |
+| `ue_edit` | Structural edits with Unreal's rules built in: `UPROPERTY`, `UFUNCTION`, includes in the right position, class scaffolding, Slate widgets, module dependencies — plus presets for the shapes with one correct form: interfaces, delegates, log categories, replicated properties, DataTable rows. Claims every file it writes. |
+| `ue_spec` | Read or write a module contract: what it may depend on, what it promises. |
+| `ue_check` | Verify a module against its contract and report each violation with file and line. |
+
+**Look up the engine**
+
+| tool | what it does |
+| --- | --- |
+| `ue_api` | The exact signature, declaring header and module for an engine type or member, read from the installed engine — including the negative answer: *"`SWidget` declares no member named `Resize`"*. |
+
+**Read assets**
+
+| tool | what it does |
+| --- | --- |
+| `ue_data_export` | Read a DataTable or any package's stored properties **without an editor**, in about 160 ms. |
+| `ue_data_export_editor` | The same question answered by loading the asset in a headless editor — slower, and the only path that also lists properties left at their class default. |
+| `ue_blueprint_export` | A Blueprint's graph as data for C++ translation: normalised types, variables with their specifiers, per-graph nodes, and execution flows derived from exec-pin wiring. |
+| `ue_asset_op` | Create, duplicate or move assets and save them. |
+| `ue_asset_refs` | Who references an asset, and clearing the redirectors a move left behind. |
+
+**Verify what it looks like**
+
+| tool | what it does |
+| --- | --- |
+| `ue_slate_verify` | Judge a Slate layout from a resolved snapshot instead of opening the editor: clipping, fill pairing, padding, visibility chains. |
+
+**Remember**
+
+| tool | what it does |
+| --- | --- |
+| `ue_memory` | Durable facts about the project, in a hot file that is always injected and per-module cold files read on demand. |
+| `ue_workspace` | Where agent work lives: audit stray files, init the scratch area, and claim paths so build errors can be attributed. |
 
 ## Install
 
