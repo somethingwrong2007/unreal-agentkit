@@ -465,6 +465,19 @@ class name at runtime — the `spawner` expression must come from the caller.
 is reported as *"this edit did not affect anything the assertions cover"* — the silence that hides
 "changed but not better".
 
+## 4z-a. An audit trail that overwrote itself
+
+The verification record's file name was `${ISO-timestamp}-${frameHash prefix}.json`, with millisecond
+resolution. Two verdicts on the same frame inside the same millisecond resolved to the same name, and
+the second write replaced the first.
+
+That is worse than it sounds: the audit exists to be evidence, and a record that silently loses
+entries still *reads* as complete. It showed up as an intermittently failing test — `records.length
+>= 2` — which is exactly how a data-loss bug presents when nothing asserts the count in production.
+
+The name now takes a suffix when the target exists. Content-addressing still makes a duplicate frame
+obvious at a glance; it just no longer merges two different verdicts into one file.
+
 ## 4z. Boilerplate with exactly one correct answer
 
 Five Unreal shapes are re-derived from memory every time and are wrong in ways the compiler reports

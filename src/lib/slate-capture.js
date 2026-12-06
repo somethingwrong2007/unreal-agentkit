@@ -172,8 +172,16 @@ export function bindVerification(options) {
   const dir = auditDir(options.projectDir)
   mkdirSync(dir, { recursive: true })
   // The hash makes the name content-addressed enough to spot a duplicate frame at a glance.
+  //
+  // Two verdicts on the same frame within the same millisecond would otherwise resolve to the same
+  // name and the second would overwrite the first — an audit trail that silently loses entries is
+  // worse than no audit trail, because it still reads as complete.
   const stamp = record.recordedAt.replace(/[:.]/g, '-')
-  const file = join(dir, `${stamp}-${options.frame.hash.slice(7, 15)}.json`)
+  const base = `${stamp}-${options.frame.hash.slice(7, 15)}`
+  let file = join(dir, `${base}.json`)
+  for (let attempt = 2; existsSync(file) && attempt < 1000; attempt += 1) {
+    file = join(dir, `${base}-${attempt}.json`)
+  }
   writeFileSync(file, JSON.stringify(record, null, 2), 'utf8')
 
   return { record, file }
