@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict'
 import {
   normalizeAuthoringTable, renderAuthoringValue, renderTableMarkdown, describeInspectedAsset,
+  sanitizeForWire,
 } from '../src/lib/data-export.js'
 
 let checks = 0
@@ -165,6 +166,38 @@ const snapshot = {
   assert.deepEqual(described.classes, [])
   assert.equal(described.rowStruct, null)
   ok('an unreadable package reports no class instead of inventing one')
+}
+
+// 11) a result can always be sent: the registry rejects a value that cannot survive JSON
+{
+  const dirty = {
+    unset: undefined,
+    nan: NaN,
+    inf: Infinity,
+    list: [1, undefined, NaN],
+    nested: { gone: undefined, kept: 2 },
+  }
+  const clean = sanitizeForWire(dirty)
+  assert.ok(!('unset' in clean), 'an undefined own property is dropped, not nulled')
+  assert.equal(clean.nan, 'NaN')
+  assert.equal(clean.inf, 'Infinity')
+  assert.equal(clean.list.length, 3, 'an array keeps its length so later indexes do not shift')
+  assert.equal(clean.list[1], null)
+  assert.equal(clean.nested.kept, 2)
+  assert.ok(!('gone' in clean.nested))
+  const round = JSON.parse(JSON.stringify(clean))
+  assert.deepEqual(round, clean, 'the result survives a JSON round trip unchanged')
+  ok('a result is made lossless before it is returned')
+}
+
+// 12) a cycle does not hang the sanitiser
+{
+  const cyclic = { name: 'x' }
+  cyclic.self = cyclic
+  const clean = sanitizeForWire(cyclic)
+  assert.equal(clean.name, 'x')
+  assert.ok(!('self' in clean), 'a cycle is cut rather than followed')
+  ok('a cyclic value cannot hang the sanitiser')
 }
 
 console.log(`\n${checks} checks passed`)

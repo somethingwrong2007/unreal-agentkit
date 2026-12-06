@@ -17,7 +17,7 @@
 import { defineTool } from '../lib/tool-kit.js'
 import { inspectUproject } from '../lib/engine.js'
 import { parseAssetReference, resolveAssetFile } from '../bp/asset-path.js'
-import { normalizeAuthoringTable, renderTableMarkdown, describeInspectedAsset } from '../lib/data-export.js'
+import { normalizeAuthoringTable, renderTableMarkdown, describeInspectedAsset, sanitizeForWire } from '../lib/data-export.js'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { parsePackageOffline, primaryObjectOf, parserAvailable, cookedWarning } from '../lib/uasset-offline.js'
 import { tmpdir } from 'node:os'
@@ -147,7 +147,9 @@ export function registerDataExportTool(ctx, deps) {
         }
 
         if (args.action === 'dump') {
-          return await dumpOffline(args, resolved.uassetPath)
+          // Every path goes through the sanitiser: a parser result can hold an unset float or an
+          // undecodable field, and one such value rejects the entire result at the registry.
+          return sanitizeForWire(await dumpOffline(args, resolved.uassetPath))
         }
 
         if (args.action === 'inspect') {
@@ -434,7 +436,7 @@ export function registerDataExportEditorTool(ctx, deps) {
           }
         }
 
-        return await dumpThroughEditor(args, project, deps)
+        return sanitizeForWire(await dumpThroughEditor(args, project, deps))
       } catch (error) {
         return {
           success: false,
@@ -628,6 +630,7 @@ async function dumpThroughEditor(args, project, deps) {
     }
 
     const properties = Array.isArray(result.properties) ? result.properties : []
+    const warnings = Array.isArray(result.warnings) ? result.warnings : []
     const failed = Array.isArray(result.errors) && result.errors.length > 0 && properties.length === 0
     return {
       success: !failed,
@@ -643,6 +646,11 @@ async function dumpThroughEditor(args, project, deps) {
       fieldCount: properties.length,
       diagnostics: (result.errors ?? []).map((message) => ({ code: 'python', message: String(message), path: '' })),
       ...(failed ? { reason: 'editor-failed', error: String(result.errors[0]).slice(0, 300) } : {}),
+      // A zero-property success on a Blueprint-class asset is not "no data": it is a property walk
+      // that cannot see Blueprint variables. Pass the reason through instead of an empty result.
+      ...(properties.length === 0 && warnings.length > 0
+        ? { hint: String(warnings[warnings.length - 1]).slice(0, 400) }
+        : {}),
       ...(session.logPath === undefined ? {} : { logPath: session.logPath }),
     }
   } finally {

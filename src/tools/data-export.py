@@ -125,6 +125,19 @@ else:
                 R["classPath"] = str(asset.get_class().get_path_name())
                 R["properties"] = dump_properties(asset)
 
+                # A DataAsset whose class came from a Blueprint stores its fields as Blueprint
+                # variables. UE's Python wrapper only exposes C++-reflected properties as attributes,
+                # so the walk above finds none of them — which looks identical to "the asset has no
+                # data". Say which case this is instead of returning an empty success.
+                cls_name = R.get("className", "")
+                if len(R["properties"]) == 0 and (
+                        cls_name.endswith("_C") or cls_name.startswith("PDA_") or cls_name.startswith("BDA_")):
+                    R["warnings"].append(
+                        "this asset's class came from a Blueprint (%s); its fields are Blueprint variables, "
+                        "which the editor's Python property walk does not expose. Read the class package "
+                        "with ue_blueprint_export for the variable list, or use a project commandlet that "
+                        "knows the struct." % cls_name)
+
                 # A DataTable also knows its row struct and rows; those are the useful part and the
                 # property dump alone would not show them.
                 row_struct = None

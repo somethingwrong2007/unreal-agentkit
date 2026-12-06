@@ -229,3 +229,52 @@ export function describeInspectedAsset(inspection) {
     enumEntries,
   }
 }
+
+/**
+ * Make a tool result safe to send.
+ *
+ * The registry rejects a whole result when any value cannot survive JSON: an own property holding
+ * `undefined` disappears on the way out, and a `NaN`/`Infinity` becomes `null`. Either way the caller
+ * gets `ToolOutputError` instead of the data, and a parser result can easily contain both — a float
+ * property that is unset, a struct field the runtime could not decode.
+ *
+ * So the result is cleaned at the boundary: `undefined` keys are dropped (not set to `null`, which
+ * would claim a value exists), and non-finite numbers are reported as their names. Nothing is
+ * invented and nothing is silently zeroed.
+ *
+ * @template T
+ * @param {T} value
+ * @returns {T}
+ */
+export function sanitizeForWire(value) {
+  /** @type {WeakSet<object>} */
+  const seen = new WeakSet()
+
+  const walk = (node) => {
+    if (node === null) return null
+    if (typeof node === 'number') return Number.isFinite(node) ? node : String(node)
+    if (typeof node === 'bigint') return String(node)
+    if (typeof node === 'function' || typeof node === 'symbol') return undefined
+    if (typeof node !== 'object') return node
+    if (seen.has(node)) return undefined
+    seen.add(node)
+
+    if (Array.isArray(node)) {
+      // An array keeps its length: dropping an element would shift every later index.
+      return node.map((entry) => {
+        const cleaned = walk(entry)
+        return cleaned === undefined ? null : cleaned
+      })
+    }
+    /** @type {Record<string, unknown>} */
+    const out = {}
+    for (const [key, entry] of Object.entries(node)) {
+      const cleaned = walk(entry)
+      // Dropped rather than nulled: the key did not have a value, and saying it did would be a lie.
+      if (cleaned !== undefined) out[key] = cleaned
+    }
+    return out
+  }
+
+  return /** @type {T} */ (walk(value))
+}

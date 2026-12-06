@@ -465,6 +465,31 @@ class name at runtime — the `spawner` expression must come from the caller.
 is reported as *"this edit did not affect anything the assertions cover"* — the silence that hides
 "changed but not better".
 
+## 4z-b. A result the registry refuses to carry
+
+A caller reported `ue_data_export` returning "value is not lossless JSON" on one DataAsset, twice,
+while a sibling asset read fine. The message comes from the tool registry, not from this plugin: a
+value that cannot survive JSON rejects the **whole** result, so the caller gets an error instead of
+the data.
+
+Two values do that, and a parser result is a natural place to meet both: an own property holding
+`undefined` disappears on the way out, and `NaN`/`Infinity` serialise to `null`. A float property
+that was never set, or a struct field the runtime could not decode, produces exactly those.
+
+The reported case could not be reproduced against the current code — every action and format on that
+asset now round-trips cleanly. That is not a reason to leave the door open, so results are sanitised
+at the boundary: `undefined` keys are **dropped rather than nulled** (the key had no value, and
+claiming one would be a lie), non-finite numbers become their names (`"NaN"`), and arrays keep their
+length so later indexes do not shift. A cycle is cut rather than followed.
+
+### The other half of that report
+
+The same asset read as **zero properties** through the editor path. That is not an empty asset: its
+class came from a Blueprint, and UE's Python wrapper exposes only C++-reflected properties as
+attributes, so a `dir()`-based walk finds none of a Blueprint's variables. Returning an empty success
+made that indistinguishable from "the asset has no data". The editor path now says which case it is
+and points at `ue_blueprint_export` for the class's variable list.
+
 ## 4z-a. An audit trail that overwrote itself
 
 The verification record's file name was `${ISO-timestamp}-${frameHash prefix}.json`, with millisecond
