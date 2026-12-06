@@ -1,0 +1,58 @@
+{
+  "name": "unreal-agentkit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Twenty-one tools that let an AI agent build, read, verify and edit Unreal Engine C++ and Blueprints without keeping the editor open.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "src",
+    "vendor"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": false,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  },
+  "dependencies": {
+    "@ue-shed/uasset-inspection-wasm": "^0.34.1",
+    "iconv-lite": "^0.7.3"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/somethingwrong2007/unreal-agentkit.git"
+  },
+  "homepage": "https://github.com/somethingwrong2007/unreal-agentkit#readme",
+  "bugs": {
+    "url": "https://github.com/somethingwrong2007/unreal-agentkit/issues"
+  },
+  "keywords": [
+    "unreal-engine",
+    "ue5",
+    "ai-agents",
+    "llm-tools",
+    "cpp",
+    "blueprint",
+    "headless",
+    "developer-tools"
+  ]
+}

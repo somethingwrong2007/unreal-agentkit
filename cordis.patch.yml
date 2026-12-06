@@ -1,0 +1,6 @@
+# Row only: the plugin resolves the engine from UE_ENGINE_ROOT, the .uproject
+# EngineAssociation, or a single install under a conventional root. Set
+# UE_ENGINE_ROOT to override when several engines are installed.
+- insert:
+    - id: ue-code-pipeline
+      name: 'unreal-agentkit'

@@ -1,0 +1,294 @@
+/**
+ * Compiler and UnrealBuildTool diagnostics parsing.
+ *
+ * UBT and the toolchain emit three families of diagnostics over one merged
+ * stream: MSVC `file(line,col): error C1234: ...`, clang/GCC
+ * `file.cpp:12:3: error: ...`, and UBT's own `ERROR:`/`LogCompile:` lines. The
+ * parser normalizes all three into one record shape and reports what it could not
+ * classify instead of dropping it.
+ *
+ * @module unreal-agentkit/lib/compile-parser
+ */
+
+// @ts-check
+
+/**
+ * @typedef {object} CompileError
+ * @property {string} [file]
+ * @property {number} [line]
+ * @property {'error'|'warning'} severity
+ * @property {string} message
+ * @property {string} [code]
+ */
+
+/** @typedef {'error'|'warning'} Severity */
+
+/** Cap on retained diagnostics so one catastrophic build cannot flood the result. */
+export const MAX_DIAGNOSTICS = 200
+
+/**
+ * MSVC: `C:\path\File.cpp(120,5): error C2065: 'x': undeclared identifier`
+ * Also tolerates the `fatal error C####` and bare `error : message` forms.
+ */
+const MSVC = /^(?<file>[^\r\n]*?)\((?<line>\d+)(?:,(?<col>\d+))?\)\s*:\s*(?<severity>fatal error|error|warning)\s*(?<code>[A-Z]{1,3}\d{3,5})?\s*:\s*(?<message>.*)$/i
+
+/** clang / GCC: `/path/file.cpp:12:3: error: message [-Wfoo]` */
+const CLANG = /^(?<file>[^\r\n:]+?):(?<line>\d+)(?::(?<col>\d+))?:\s*(?<severity>fatal error|error|warning|note)\s*:\s*(?<message>.*)$/i
+
+/** UBT runner: `ERROR: [file] message` or `[2024.01.01-12.00.00:123][  0]LogCompile: Error: ...` */
+const UBT_LOG = /^\[\d{4}\.\d{2}\.\d{2}-\d{2}\.\d{2}\.\d{2}:\d{3}\]\[\s*\d+\](?:Log[A-Za-z]+):\s*(?<severity>Error|Warning|Fatal error)\s*:\s*(?<message>.*)$/
+
+/** `ERROR: <message>` with no timestamp, including UAT's own prefix. */
+const BARE_ERROR = /^(?:ERROR|FATAL ERROR)\s*:\s*(?<message>.*)$/
+
+/** A UBT "file: line: error" pair printed as `...\n  file.cpp\n  line 12: message`. */
+const UBT_FILE_LINE = /^\s+(?<file>[^\s].*\.(?:cpp|h|hpp|inl|cs|usf|ush))(?:\s+line\s+(?<line>\d+))?/
+
+/**
+ * Parse merged build output into structured diagnostics.
+ *
+ * @param {string} text Build output already merged from stdout and stderr.
+ * @returns {{ errors: CompileError[], unclassified: string[], counts: { error: number, warning: number } }}
+ */
+export function parseCompileOutput(text) {
+  /** @type {CompileError[]} */
+  const errors = []
+  /** @type {string[]} */
+  const unclassified = []
+  /** @type {Map<string, CompileError>} */
+  const seen = new Map()
+  /** @type {string|undefined} */
+  let pendingFile
+
+  // UBT writes CRLF on Windows. Splitting on \r?\n is not enough: a stray \r at the
+  // end of a line defeats every $-anchored pattern, which silently dropped real
+  // errors. Strip it before matching.
+  for (const rawLine of text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')) {
+    const line = rawLine.trimEnd()
+    if (line.trim().length === 0) continue
+
+    const fileOnly = UBT_FILE_LINE.exec(line)
+    if (fileOnly !== null && !hasSeverity(line)) {
+      pendingFile = fileOnly.groups?.file
+      continue
+    }
+
+    const parsed = parseLine(line, pendingFile)
+    if (parsed !== null) {
+      pendingFile = undefined
+      const dedupeKey = `${parsed.severity}|${parsed.file ?? ''}|${parsed.line ?? ''}|${parsed.code ?? ''}|${parsed.message}`
+      if (seen.has(dedupeKey)) continue
+      seen.set(dedupeKey, parsed)
+      errors.push(parsed)
+      continue
+    }
+
+    // Unreal prints several lines of context around a real diagnostic; only keep
+    // ones that look like an actual problem rather than routine progress.
+    if (looksLikeProblem(line) && unclassified.length < 40) unclassified.push(line.trim())
+  }
+
+  const counts = {
+    error: errors.filter((e) => e.severity === 'error').length,
+    warning: errors.filter((e) => e.severity === 'warning').length,
+  }
+
+  const trimmed = errors.length > MAX_DIAGNOSTICS ? errors.slice(0, MAX_DIAGNOSTICS) : errors
+  return { errors: trimmed, unclassified, counts }
+}
+
+/**
+ * @param {string} line
+ * @param {string|undefined} pendingFile
+ * @returns {CompileError|null}
+ */
+function parseLine(line, pendingFile) {
+  const msvc = MSVC.exec(line)
+  if (msvc !== null && msvc.groups !== undefined) {
+    const groups = msvc.groups
+    return {
+      ...(groups.file !== undefined && groups.file.length > 0 ? { file: cleanPath(groups.file) } : {}),
+      ...(groups.line !== undefined ? { line: Number(groups.line) } : {}),
+      severity: normalizeSeverity(groups.severity ?? ''),
+      message: decodeUnrealText(groups.message ?? '').trim(),
+      ...(groups.code !== undefined && groups.code !== '' ? { code: groups.code } : {}),
+    }
+  }
+
+  const clang = CLANG.exec(line)
+  if (clang !== null && clang.groups !== undefined) {
+    const groups = clang.groups
+    // `note:` lines are context for a real diagnostic; keep them out of the error list.
+    const severity = normalizeSeverity(groups.severity ?? '')
+    if (groups.severity?.toLowerCase() === 'note') return null
+    return {
+      ...(groups.file !== undefined ? { file: cleanPath(groups.file) } : {}),
+      ...(groups.line !== undefined ? { line: Number(groups.line) } : {}),
+      severity,
+      message: (groups.message ?? '').trim(),
+    }
+  }
+
+  const ubtLog = UBT_LOG.exec(line)
+  if (ubtLog !== null && ubtLog.groups !== undefined) {
+    return {
+      severity: normalizeSeverity(ubtLog.groups.severity ?? ''),
+      message: (ubtLog.groups.message ?? '').trim(),
+      ...(pendingFile !== undefined ? { file: cleanPath(pendingFile) } : {}),
+    }
+  }
+
+  const bare = BARE_ERROR.exec(line)
+  if (bare !== null && bare.groups !== undefined) {
+    return {
+      severity: 'error',
+      message: (bare.groups.message ?? '').trim(),
+      ...(pendingFile !== undefined ? { file: cleanPath(pendingFile) } : {}),
+    }
+  }
+
+  return null
+}
+
+/**
+ * Unreal wraps paths in quotes inconsistently. Separators are left alone: a
+ * forward-slash path may be legitimately POSIX, so rewriting every `/` to `\`
+ * would corrupt it.
+ * @param {string} p
+ * @returns {string}
+ */
+function cleanPath(p) {
+  return p.trim().replace(/^"|"$/g, '')
+}
+
+/**
+ * @param {string} raw
+ * @returns {Severity}
+ */
+function normalizeSeverity(raw) {
+  const lower = raw.toLowerCase()
+  if (lower.includes('warning')) return 'warning'
+  return 'error'
+}
+
+/**
+ * Unreal emits `\u00e9`-style escapes and doubled quotes in diagnostics.
+ * @param {string} text
+ * @returns {string}
+ */
+function decodeUnrealText(text) {
+  return text.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+}
+
+/**
+ * @param {string} line
+ * @returns {boolean}
+ */
+function hasSeverity(line) {
+  return /\b(error|warning|fatal error)\b/i.test(line)
+}
+
+/**
+ * Whether an unclassified line is worth surfacing as a probable failure.
+ * @param {string} line
+ * @returns {boolean}
+ */
+function looksLikeProblem(line) {
+  return /\b(error|failed|failure|cannot|unable|missing|not found|denied)\b/i.test(line)
+}
+
+/**
+ * Decide build success from facts, never from the presence of the word "error"
+ * in unrelated log output.
+ *
+ * @param {object} input
+ * @param {number|null} input.exitCode
+ * @param {boolean} input.timedOut
+ * @param {{ error: number, warning: number }} input.counts
+ * @returns {boolean}
+ */
+export function decideBuildSuccess(input) {
+  if (input.timedOut) return false
+  if (input.exitCode !== 0) return false
+  return input.counts.error === 0
+}
+
+/**
+ * Group diagnostics into the handful of causes an agent can act on.
+ *
+ * A single Unreal build often prints dozens of cascading errors, most of which are
+ * one root cause (a missing include, one UHT conflict, one link lock). Reporting
+ * groups rather than a flat list is what makes the result actionable: the agent
+ * fixes the cause instead of chasing symptom lines.
+ *
+ * @param {CompileError[]} errors
+ * @returns {{ kind: string, count: number, sample: string, files: string[] }[]}
+ */
+export function groupDiagnostics(errors) {
+  /** @type {Map<string, { kind: string, count: number, sample: string, files: Set<string> }>} */
+  const groups = new Map()
+  for (const entry of errors) {
+    if (entry.severity !== 'error') continue
+    const kind = classifyDiagnostic(entry)
+    let group = groups.get(kind)
+    if (group === undefined) {
+      group = { kind, count: 0, sample: entry.message, files: new Set() }
+      groups.set(kind, group)
+    }
+    group.count += 1
+    if (entry.file !== undefined) group.files.add(entry.file)
+  }
+  return [...groups.values()]
+    .map((g) => ({ kind: g.kind, count: g.count, sample: g.sample, files: [...g.files].slice(0, 8) }))
+    .sort((a, b) => b.count - a.count)
+}
+
+/**
+ * Map one diagnostic onto a stable cause label an agent can reason about.
+ * @param {CompileError} entry
+ * @returns {string}
+ */
+function classifyDiagnostic(entry) {
+  const code = entry.code ?? ''
+  const message = entry.message.toLowerCase()
+  if (/^c\d{4}$/i.test(code)) {
+    if (/undeclared identifier|not a member|no member named|is not a member/.test(message)) return 'undeclared-identifier'
+    if (/cannot convert|no conversion|incompatible|cannot initialize/.test(message)) return 'type-mismatch'
+    if (/redefinition|already defined|already contains a definition/.test(message)) return 'duplicate-definition'
+    if (/missing.*(type specifier|declaration)|unexpected token/.test(message)) return 'syntax-missing-include'
+    if (/unresolved external/.test(message)) return 'unresolved-external'
+    return 'compile-error'
+  }
+  if (/^lnk\d{4}$/i.test(code)) {
+    if (/lnk1104/.test(code.toLowerCase())) return 'dll-lock'
+    if (/unresolved external/.test(message)) return 'unresolved-external'
+    return 'link-error'
+  }
+  if (/^cs\d{4}$/i.test(code)) return 'build-rules-error'
+  if (/two headers with the same name|duplicate filenames/.test(message)) return 'uht-duplicate-header'
+  if (/uht|unrealheadertool/.test(message)) return 'uht-error'
+  if (/generateprojectfiles|target rules|expecting to find a type to be declared/.test(message)) return 'target-rules-error'
+  if (/missing.*module|module.*not found/.test(message)) return 'missing-module'
+  return 'other'
+}
+
+/**
+ * One-line human summary for the rendered tool output.
+ * @param {object} input
+ * @param {boolean} input.success
+ * @param {number|null} input.exitCode
+ * @param {boolean} input.timedOut
+ * @param {{ error: number, warning: number }} input.counts
+ * @param {number} input.durationMs
+ * @returns {string}
+ */
+export function summarizeBuild(input) {
+  const parts = []
+  parts.push(input.success ? 'Build succeeded' : input.timedOut ? 'Build timed out' : 'Build failed')
+  parts.push(`exit=${input.exitCode === null ? 'null' : input.exitCode}`)
+  if (input.timedOut) parts.push('timedOut=true')
+  parts.push(`errors=${input.counts.error}`)
+  parts.push(`warnings=${input.counts.warning}`)
+  parts.push(`${(input.durationMs / 1000).toFixed(1)}s`)
+  return parts.join(' · ')
+}

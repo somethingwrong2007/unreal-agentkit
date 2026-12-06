@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "UE code pipeline",
+    "description": "Build Unreal targets headless under a per-module lock, run headless editor commandlets or Python, and export Blueprints as structured JSON or Markdown for C++ translation.",
+    "detail": "docs/DETAIL.md"
+  }
+}

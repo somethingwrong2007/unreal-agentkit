@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "UE 代码流水线",
+    "description": "按模块加锁无头编译虚幻目标，运行无头编辑器 commandlet 或 Python，并把蓝图导出为便于翻译成 C++ 的结构化 JSON 或 Markdown。",
+    "detail": "docs/DETAIL.md"
+  }
+}
