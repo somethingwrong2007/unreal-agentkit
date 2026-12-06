@@ -1,0 +1,53 @@
+# Third-party notices
+
+This repository contains code from this project and code from other projects. They are not under the
+same terms, and one of them is **unresolved**. Read this before you redistribute anything here.
+
+## This project
+
+MIT. See [LICENSE](LICENSE).
+
+## vendor/uasset_read — licence status: UNRESOLVED
+
+| | |
+| --- | --- |
+| Upstream | https://github.com/soatori/uasset_read |
+| Commit vendored | `5a0bcc2daef8393f63a3f32c250983c4e2c7b60` |
+| Version | 0.6.4 |
+| Upstream licence file | **none** |
+| Upstream `pyproject.toml` licence field | **none** |
+| Status | **unresolved — see below** |
+
+The vendored copy is used by `ue_data_export` (`action: dump`) to read an Unreal `.uasset` without
+launching the editor. It has no runtime dependencies and runs on the interpreter the Host already
+ships, so installing this plugin requires no Python package.
+
+**The problem.** At the commit above the upstream repository contains no `LICENSE` or `COPYING` file,
+and neither `README.md` nor `pyproject.toml` declares a licence or carries a `License ::` classifier.
+Under default copyright terms that means **all rights reserved**, whatever anyone remembers being
+said. The maintainer of *this* repository was told the upstream project is MIT; that statement is not
+something this repository can evidence.
+
+**What is in the tree.** `vendor/uasset_read/LICENSE` holds the MIT text, included on the maintainer's
+stated belief about the upstream terms. Its copyright line deliberately reads "the uasset_read
+authors" rather than naming someone, because naming a person on a guess would be worse than leaving it
+generic.
+
+**What you should do.**
+
+- If you use this repository privately or as an installed plugin, the practical risk is low: the code
+  is used as intended, unmodified, and this notice travels with it.
+- If you **redistribute** this repository, or publish it to a package registry, resolve the upstream
+  licence first. Open an issue upstream asking for a `LICENSE` file and a `license` field in
+  `pyproject.toml` — that also benefits every other project that would like to depend on it.
+- If you need a clean tree right now, delete `vendor/` and remove `vendor` from the `files` array in
+  `package.json`. `ue_data_export action:dump` then reports that the offline reader is unavailable and
+  points at `ue_data_export_editor`, which needs no third-party code.
+
+## Replacing it
+
+A Rust parser with a declared licence was evaluated and not adopted: it needs a compiled binary in the
+repository to work without asking users to install a toolchain. The Python path needs nothing at all,
+because the Host ships an interpreter. The trade recorded here is licence certainty against a binary
+dependency; the maintainer chose to keep the code working for installers and mark the licence risk
+rather than hide it.

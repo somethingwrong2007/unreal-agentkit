@@ -158,7 +158,20 @@ test/               322 assertions across 30 suites, run with `node test/<name>.
 
 ## Licensing
 
-MIT for this project — see [LICENSE](LICENSE).
+MIT for this project's own code — see [LICENSE](LICENSE).
 
-`vendor/uasset_read` is third-party and carries its own notice: see
-[vendor/uasset_read/NOTICE.md](vendor/uasset_read/NOTICE.md). Read it before redistributing.
+### One dependency has an unresolved licence
+
+`vendor/uasset_read` (used by `ue_data_export`, and by nothing else) is third-party code. At the
+commit vendored here the upstream repository has **no `LICENSE` file and no `license` field in
+`pyproject.toml`**, so its terms are not stated anywhere a reader can check.
+
+It is vendored because the alternative was asking every installer to `pip install` something and pin a
+Python version — and the Host already ships an interpreter, so this path costs an installer nothing.
+
+**If you redistribute this repository or publish it to a registry, resolve that licence first.** The
+full status, what is in the tree, and how to remove the dependency are in [NOTICE](NOTICE). Removing
+it is a two-line change: delete `vendor/`, drop `vendor` from `files` in `package.json`, and
+`ue_data_export` degrades to naming `ue_data_export_editor` instead.
+
+The rest of the repository is unencumbered.

@@ -7,6 +7,9 @@
 - Version: 0.6.4
 - Vendored so the plugin works without asking anyone to install a package or pin a Python version.
 
+> **Status: unresolved.** This file records the evidence. The repository-level summary is in
+> [/NOTICE](../../NOTICE) — read that first if you are redistributing.
+
 ### Licence
 
 The plugin owner states this project is MIT, and the MIT text is included in ./LICENSE on that basis.
