@@ -465,6 +465,40 @@ class name at runtime — the `spawner` expression must come from the caller.
 is reported as *"this edit did not affect anything the assertions cover"* — the silence that hides
 "changed but not better".
 
+## 4z-e. Field names that change when you press Compile
+
+A Blueprint User-Defined Struct names its fields `<field>_<index>_<guid>`:
+
+```
+MotorData_16_F155E2C24D2FDB55C7117AA33A8BD6E7
+QuadData_15_2967D4E548AEDBA924B998B65388B6E4
+```
+
+The GUID is regenerated when the Blueprint is recompiled. Anything that indexes by that name — an
+export, a bake, an import script — breaks **silently** on a recompile, with no error to trace. It is
+also why a generic reflection walk cannot read these structs at all: the names it would have to look
+up are not stable enough to be worth looking up.
+
+Two DAs carried 27 distinct mangled names. The export layer now strips the suffix at the boundary:
+
+```
+^(\w+?)_\d+_[0-9A-F]{32}$  →  $1
+```
+
+Three decisions worth recording:
+
+- **The original is kept as `sourceName`.** The cleaned name is what a consumer should use; the raw
+  spelling stays available so nothing is unresolvable.
+- **A collision keeps the generated name.** If two fields clean to the same name, one would silently
+  replace the other, and losing a field is worse than a name that needs cleaning twice.
+- **`data` is built after cleaning.** The `properties` array was cleaned first and the serialised
+  `data` string was not, so the same result disagreed with itself: a consumer reading `data` — which
+  is exactly what gets saved to disk — still saw GUIDs.
+
+Cleaning the export makes the current pipeline survivable. It does not fix the cause: a
+User-Defined Struct that should be a C++ `USTRUCT` will keep producing unstable names, and the real
+fix is the struct conversion, not the regex.
+
 ## 4z-d. Negative zero, and the check that could not see it
 
 A caller reported `ue_data_export` failing with "value is not lossless JSON" on one DataAsset, after

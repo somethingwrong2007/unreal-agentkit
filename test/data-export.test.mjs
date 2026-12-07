@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import {
   normalizeAuthoringTable, renderAuthoringValue, renderTableMarkdown, describeInspectedAsset,
-  sanitizeForWire,
+  sanitizeForWire, cleanFieldNames, cleanMangledName,
 } from '../src/lib/data-export.js'
 
 let checks = 0
@@ -198,6 +198,38 @@ const snapshot = {
   assert.equal(clean.name, 'x')
   assert.ok(!('self' in clean), 'a cycle is cut rather than followed')
   ok('a cyclic value cannot hang the sanitiser')
+}
+
+// 13) a Blueprint struct's generated GUID suffix is stripped from field names
+{
+  const guid = 'F155E2C24D2FDB55C7117AA33A8BD6E7'
+  assert.equal(cleanMangledName(`MotorData_16_${guid}`), 'MotorData')
+  assert.equal(cleanMangledName('Mass'), null, 'a plain name is left alone')
+  assert.equal(cleanMangledName(`Quad_22_${guid}`), 'Quad')
+
+  const cleaned = cleanFieldNames({
+    properties: [{ name: `QuadData_15_${guid}`, fields: [{ name: `Mass_31_${guid}`, value: 90 }] }],
+  })
+  assert.equal(cleaned.properties[0].name, 'QuadData')
+  assert.equal(cleaned.properties[0].fields[0].name, 'Mass')
+  assert.equal(cleaned.properties[0].fields[0].value, 90)
+  // The original spelling is kept, so nothing is lost.
+  assert.equal(cleaned.properties[0].sourceName, `QuadData_15_${guid}`)
+  ok('a generated GUID suffix is stripped and the original name is preserved')
+}
+
+// 14) two names that clean alike must not collapse into one field
+{
+  const a = 'F155E2C24D2FDB55C7117AA33A8BD6E7'
+  const b = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+  const input = {}
+  input[`Mass_1_${a}`] = 1
+  input[`Mass_2_${b}`] = 2
+  const cleaned = cleanFieldNames(input)
+  assert.equal(Object.keys(cleaned).length, 2, 'losing a field is worse than an unclean name')
+  assert.equal(cleaned.Mass, 1, 'the first keeps the clean name')
+  assert.ok(Object.hasOwn(cleaned, `Mass_2_${b}`), 'the second keeps its own')
+  ok('a name collision keeps the generated name instead of dropping a field')
 }
 
 console.log(`\n${checks} checks passed`)

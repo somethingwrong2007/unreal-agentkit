@@ -284,3 +284,74 @@ export function sanitizeForWire(value) {
 
   return /** @type {T} */ (walk(value))
 }
+
+/**
+ * A Blueprint User-Defined Struct field name, which carries a generated suffix.
+ *
+ * `MotorData_16_F155E2C24D2FDB55C7117AA33A8BD6E7` is `<field>_<index>_<guid>`. The GUID is
+ * regenerated when the Blueprint is recompiled, so any consumer that indexes by this name breaks
+ * silently on a recompile — which is also why a generic reflection walk cannot read these structs to
+ * begin with. The name a reader wants is the field.
+ */
+const MANGLED_FIELD = /^([A-Za-z_][A-Za-z0-9_]*?)_\d+_([0-9A-Fa-f]{32})$/
+
+/**
+ * The author's field name, or null when the name carries no generated suffix.
+ *
+ * @param {string} name
+ * @returns {string|null}
+ */
+export function cleanMangledName(name) {
+  if (typeof name !== 'string') return null
+  const match = MANGLED_FIELD.exec(name)
+  return match === null ? null : match[1]
+}
+
+/**
+ * Strip generated GUID suffixes from every field name in a value.
+ *
+ * Applied to object keys and to `name` values, which is where these names live: `properties[].name`
+ * and, inside a struct, `fields[].name`. The original is kept as `sourceName` on the same object when
+ * it changed, so a caller that needs the raw spelling still has it.
+ *
+ * **A collision keeps the original name.** Two fields that clean to the same name would silently
+ * become one, and losing a field is worse than a name that needs cleaning twice.
+ *
+ * @template T
+ * @param {T} value
+ * @returns {T}
+ */
+export function cleanFieldNames(value) {
+  /** @type {WeakSet<object>} */
+  const seen = new WeakSet()
+
+  const walk = (node) => {
+    if (node === null || typeof node !== 'object') return node
+    if (seen.has(node)) return node
+    seen.add(node)
+
+    if (Array.isArray(node)) return node.map(walk)
+
+    /** @type {Record<string, unknown>} */
+    const out = {}
+    for (const [key, entry] of Object.entries(node)) {
+      const cleanedKey = cleanMangledName(key)
+      // Checked against the output, not the source: two mangled names that clean to the same field
+      // must not collapse into one entry, and the second arrival is what would overwrite the first.
+      const target = cleanedKey === null || Object.hasOwn(out, cleanedKey) ? key : cleanedKey
+      let next = walk(entry)
+      // A `name` field holds the field name as a value, not as a key.
+      if (key === 'name' && typeof entry === 'string') {
+        const cleanedValue = cleanMangledName(entry)
+        if (cleanedValue !== null) {
+          next = cleanedValue
+          out.sourceName = entry
+        }
+      }
+      out[target] = next
+    }
+    return out
+  }
+
+  return /** @type {T} */ (walk(value))
+}

@@ -17,7 +17,7 @@
 import { defineTool } from '../lib/tool-kit.js'
 import { inspectUproject } from '../lib/engine.js'
 import { parseAssetReference, resolveAssetFile } from '../bp/asset-path.js'
-import { normalizeAuthoringTable, renderTableMarkdown, describeInspectedAsset, sanitizeForWire } from '../lib/data-export.js'
+import { normalizeAuthoringTable, renderTableMarkdown, describeInspectedAsset, sanitizeForWire, cleanFieldNames } from '../lib/data-export.js'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { parsePackageOffline, primaryObjectOf, cookedWarning } from '../lib/uasset-offline.js'
 import { parseBlueprintFile } from '../bp/wasm-parser.js'
@@ -151,7 +151,10 @@ export function registerDataExportTool(ctx, deps) {
         if (args.action === 'dump') {
           // Every path goes through the sanitiser: a parser result can hold an unset float or an
           // undecodable field, and one such value rejects the entire result at the registry.
-          return sanitizeForWire(await dumpOffline(args, resolved.uassetPath))
+          // Field names carry a generated GUID that changes on every Blueprint recompile, so they are
+          // cleaned before the result leaves the tool: an external consumer must not index by a name
+          // that a recompile will invalidate.
+          return sanitizeForWire(cleanFieldNames(await dumpOffline(args, resolved.uassetPath)))
         }
 
         if (args.action === 'inspect') {
@@ -442,7 +445,7 @@ export function registerDataExportEditorTool(ctx, deps) {
         // dir()-based walk cannot see. Their names live in the class package, so read them first and
         // let the editor resolve each by reflection.
         const names = await blueprintsVariableNames(resolved.uassetPath)
-        return sanitizeForWire(await dumpThroughEditor(args, project, deps, names))
+        return sanitizeForWire(cleanFieldNames(await dumpThroughEditor(args, project, deps, names)))
       } catch (error) {
         return {
           success: false,
@@ -547,6 +550,9 @@ async function dumpOffline(args, file) {
   }
 
   const cooked = cookedWarning(offline.document)
+  // Cleaned before `data` is built: the string is what an external consumer saves to disk, so it must
+  // not carry a name that a Blueprint recompile will invalidate.
+  const properties = cleanFieldNames(primary.properties)
   return {
     success: true,
     action: 'dump',
@@ -555,12 +561,12 @@ async function dumpOffline(args, file) {
     className: primary.className,
     assetKind: primary.assetKind,
     isBlueprint: primary.isBlueprint,
-    properties: primary.properties,
+    properties,
     data: JSON.stringify({
       className: primary.className,
       assetKind: primary.assetKind,
       isBlueprint: primary.isBlueprint,
-      properties: primary.properties,
+      properties,
     }, null, 2),
     fieldCount: primary.properties.length,
     diagnostics: cooked === null ? [] : [{ code: 'cooked', message: cooked, path: '' }],
@@ -636,7 +642,7 @@ async function dumpThroughEditor(args, project, deps, names = []) {
       }
     }
 
-    const properties = Array.isArray(result.properties) ? result.properties : []
+    const properties = cleanFieldNames(Array.isArray(result.properties) ? result.properties : [])
     const warnings = Array.isArray(result.warnings) ? result.warnings : []
     const failed = Array.isArray(result.errors) && result.errors.length > 0 && properties.length === 0
     return {
