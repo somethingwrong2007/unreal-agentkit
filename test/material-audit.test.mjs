@@ -165,4 +165,65 @@ const instance = (overrides = {}) => ({
   ok('a session that writes nothing reports the editor stderr and a next step')
 }
 
+// 8) every registered tool carries a render function
+{
+  // The host refuses a tool whose output has a schema but no render, and it refuses the whole plugin
+  // with it: `tool "X" must declare output { schema, render, presentationMeta? }`. Registering is not
+  // the same as being loadable, so the requirement is asserted here rather than discovered at runtime.
+  /** @type {Record<string, any>} */
+  const tools = {}
+  registerMaterialAuditTool(
+    { tools: { register: (tool) => { tools[tool.name] = tool } } },
+    { runEditorSession: async () => ({ exitCode: 0 }) },
+  )
+  assert.equal(typeof tools.ue_material_audit.output?.render, 'function', 'the host requires output.render')
+  const rendered = tools.ue_material_audit.output.render({}, {
+    success: true,
+    materials: [material()],
+    instances: [],
+    errors: [],
+  })
+  assert.ok(Array.isArray(rendered) && rendered.length > 0)
+  assert.match(rendered[0].text, /NameplateOpacity/, 'the report names the parameters it found')
+  ok('the tool declares a render function, which the host requires')
+}
+
+// 9) the rendered report leads with the inherited-behaviour finding
+{
+  /** @type {Record<string, any>} */
+  const tools = {}
+  registerMaterialAuditTool(
+    { tools: { register: (tool) => { tools[tool.name] = tool } } },
+    { runEditorSession: async () => ({ exitCode: 0 }) },
+  )
+  const withCall = material({
+    chains: { opacity: { root: { class: 'MaterialExpressionMaterialFunctionCall' }, node_count: 2, has_function_call: true } },
+  })
+  const text = tools.ue_material_audit.output.render({}, {
+    success: true,
+    materials: [withCall],
+    instances: [],
+    errors: [],
+    message: '1 material(s) call a MaterialFunctionCall',
+  })[0].text
+  assert.match(text, /calls a material function/)
+  assert.match(text, /MaterialFunctionCall/)
+  ok('the rendered report marks a chain that calls a material function')
+}
+
+// 10) a failed run renders its error rather than an empty report
+{
+  /** @type {Record<string, any>} */
+  const tools = {}
+  registerMaterialAuditTool(
+    { tools: { register: (tool) => { tools[tool.name] = tool } } },
+    { runEditorSession: async () => ({ exitCode: 0 }) },
+  )
+  const text = tools.ue_material_audit.output.render({}, {
+    success: false, action: 'audit', reason: 'editor-failed', error: 'the editor never started',
+  })[0].text
+  assert.match(text, /the editor never started/)
+  ok('a failed run renders the error instead of an empty report')
+}
+
 console.log(`\n${checks} checks passed`)

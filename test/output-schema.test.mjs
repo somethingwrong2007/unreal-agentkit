@@ -27,6 +27,18 @@ mod.apply({
 
 assert.equal(Object.keys(tools).length, 22)
 
+// Every tool must be loadable, not merely registered. The host refuses a tool whose output declares a
+// schema but no render, and refusing one tool fails the whole plugin: this bundle spent a reload in
+// `fiberPhase: failed` because a new tool shipped with only `schema`, which no test noticed.
+{
+  const missing = []
+  for (const [name, tool] of Object.entries(tools)) {
+    if (tool.output?.schema === undefined) missing.push(`${name}: no output.schema`)
+    else if (typeof tool.output.render !== 'function') missing.push(`${name}: no output.render`)
+  }
+  assert.deepEqual(missing, [], 'every tool must declare output { schema, render }')
+}
+
 /** A project is needed for most tools; the scratch one is the reference. */
 const PROBE = 'E:/Epic Games/dsh-unreal/slate-probe/SlateProbe.uproject'
 const ctx = { agent: { session: { id: 'schema' } } }

@@ -82,6 +82,7 @@ export function registerMaterialAuditTool(ctx, deps) {
         hint: { type: 'string' },
       },
     },
+    render: (_args, value) => [{ type: 'text', text: renderMaterialAudit(value) }],
   },
   async execute(args, ctx) {
     // inspectUproject throws on a path it cannot read, which is the failure a caller can act on; it has
@@ -191,4 +192,51 @@ export function registerMaterialAuditTool(ctx, deps) {
     }
   },
   }))
+}
+
+/**
+ * The report as text.
+ *
+ * Ordered by what a reader needs first: what was read, what it does, and only then the finding that
+ * matters — a material that inherits behaviour from a function someone else can change.
+ *
+ * @param {any} value
+ * @returns {string}
+ */
+function renderMaterialAudit(value) {
+  if (value.success !== true) {
+    return `ue_material_audit: ${value.error ?? value.message ?? 'failed'}`
+  }
+
+  const lines = []
+  for (const material of value.materials ?? []) {
+    lines.push(material.path)
+    lines.push(`  ${material.shading_model} / ${material.blend_mode}${material.two_sided === 'True' ? ' / two-sided' : ''}`)
+    const declared = []
+    for (const kind of ['scalar', 'vector', 'texture', 'static_switch']) {
+      const names = material.parameters?.[kind] ?? []
+      if (names.length > 0) declared.push(`${kind}: ${names.join(', ')}`)
+    }
+    lines.push(`  parameters — ${declared.length === 0 ? 'none' : declared.join(' | ')}`)
+    for (const [label, chain] of Object.entries(material.chains ?? {})) {
+      const flag = chain.has_function_call === true ? ' [calls a material function]' : ''
+      lines.push(`  ${label} — ${chain.node_count} node(s) from ${chain.root?.class ?? '?'}${flag}`)
+    }
+    for (const warning of material.warnings ?? []) lines.push(`  ! ${warning}`)
+  }
+
+  for (const instance of value.instances ?? []) {
+    lines.push(instance.path)
+    lines.push(`  parent — ${instance.parent ?? 'none'}`)
+    for (const [kind, values] of Object.entries(instance.overrides ?? {})) {
+      const entries = Object.entries(values ?? {})
+      if (entries.length === 0) continue
+      lines.push(`  overrides (${kind}) — ${entries.map(([name, entry]) => `${name}=${JSON.stringify(entry)}`).join(', ')}`)
+    }
+    for (const warning of instance.warnings ?? []) lines.push(`  ! ${warning}`)
+  }
+
+  for (const error of value.errors ?? []) lines.push(`! ${error}`)
+  if (value.message !== undefined) lines.push(value.message)
+  return lines.join('\n')
 }
