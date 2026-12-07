@@ -1,7 +1,6 @@
 {
   "name": "unreal-agentkit",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "description": "Twenty-one tools that let an AI agent build, read, verify and edit Unreal Engine C++ and Blueprints without keeping the editor open.",
   "exports": {
@@ -54,5 +53,8 @@
     "blueprint",
     "headless",
     "developer-tools"
-  ]
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
 }
