@@ -252,7 +252,13 @@ export function sanitizeForWire(value) {
 
   const walk = (node) => {
     if (node === null) return null
-    if (typeof node === 'number') return Number.isFinite(node) ? node : String(node)
+    if (typeof node === 'number') {
+      // -0 is a distinct value to Object.is and the wire check rejects it, but it survives every
+      // `===` comparison and JSON round trip (`-0 === 0`, and JSON prints 0) — so it hid here until
+      // the registry refused a whole result because a rotation component was negative zero.
+      if (Object.is(node, -0)) return 0
+      return Number.isFinite(node) ? node : String(node)
+    }
     if (typeof node === 'bigint') return String(node)
     if (typeof node === 'function' || typeof node === 'symbol') return undefined
     if (typeof node !== 'object') return node

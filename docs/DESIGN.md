@@ -465,6 +465,36 @@ class name at runtime — the `spawner` expression must come from the caller.
 is reported as *"this edit did not affect anything the assertions cover"* — the silence that hides
 "changed but not better".
 
+## 4z-d. Negative zero, and the check that could not see it
+
+A caller reported `ue_data_export` failing with "value is not lossless JSON" on one DataAsset, after
+this plugin had already added a sanitiser for exactly that class of failure. Reproducing it locally
+kept succeeding, which meant the reproduced rule was wrong.
+
+The rule was reconstructed by reading the registry's own predicate out of the installed `app.asar`:
+
+```js
+if (typeof value === 'number') return Number.isFinite(value) && !Object.is(value, -0)
+```
+
+**`-0` is rejected.** It is also invisible to every check that was being used to verify the fix:
+
+- `-0 === 0` is `true`, so a deep comparison by equality sees no difference;
+- `JSON.stringify(-0)` is `"0"`, so a round-trip comparison sees no difference;
+- `Number.isFinite(-0)` is `true`, so a finite-number scan sees no difference.
+
+The asset stored `-0.0` in a battery `Rotation.Y` for four drones. The parser wrote it into the raw
+property tree, the tool returned it, and the registry refused the entire result — three properties
+lost to one component of one quaternion.
+
+`sanitizeForWire` now normalises `-0` to `0`. More importantly the predicate itself is transcribed
+into `test/wire-format.test.mjs`, so a result can be checked against the **real** rule before it is
+returned, and a rule this easy to miss fails a test instead of someone's session.
+
+The lesson is recorded because it cost the most: the fix was validated against a rule that was
+reconstructed from a comment in another plugin (`"a value holding an undefined property is not
+lossless JSON"`), and that comment described one case of five.
+
 ## 4z-c. Reading a DataAsset whose class came from a Blueprint
 
 A DataAsset built from a Blueprint keeps its fields as **Blueprint variables**. UE's Python wrapper
