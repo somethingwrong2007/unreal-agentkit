@@ -465,6 +465,61 @@ class name at runtime — the `spawner` expression must come from the caller.
 is reported as *"this edit did not affect anything the assertions cover"* — the silence that hides
 "changed but not better".
 
+## 4z-f. Two capabilities taken from a project's own scripts
+
+A project had already written four scripts to answer questions this bundle could not: what a material
+actually does, and whether a Slate widget's arguments are safe. Both were worth adopting, and both
+needed changing before they were worth trusting.
+
+### Slate arguments are uninitialised by design
+
+`SLATE_ARGUMENT` expands to a bare member:
+
+```cpp
+#define SLATE_PRIVATE_ARGUMENT_VARIABLE(Type, Name) Type _##Name;
+```
+
+No zero-initialisation. So a parameter the `FArguments` constructor leaves out of its initialiser list
+is **whatever was on the stack**, and the header's `= nullptr` default never applies — `InArgs._X`
+reads garbage. That project hit it for real: a brush argument was missed, the garbage was stored to a
+member, and `OnPaint` dereferenced a code-segment address as `FSlateBrush*`.
+
+`ue_slate_verify` gained `audit_args`, which parses the macro block, reads the initialiser list
+between the macro's closing paren and the constructor body, and reports every argument that is not
+there. Two decisions:
+
+- **Comments do not count.** A commented-out `, _Padding(4.f)` does not initialise anything, so the
+  initialiser list is read after comment stripping.
+- **The risk judgement is narrow on purpose.** A scalar, a raw pointer, or a value type where zero
+  looks like a real answer (`FVector2D`, `FMargin`, `FLinearColor`) is risky. Everything else is
+  reported but not flagged. The first version treated any unrecognised type as dangerous, which
+  flagged a project's own `FMusicPlayerSnapshot` — a struct that default-constructs perfectly well.
+  A check that cries wolf on safe code gets switched off, and then it catches nothing.
+
+### A material graph is not in the package
+
+The other gap was materials, and it is a real limit rather than an oversight: node classes, wiring and
+instance overrides exist only once the material is loaded. No offline reader can follow a graph that
+is not stored as text. So `ue_material_audit` runs a headless editor session, like the other
+editor-side tools.
+
+What it reports that is hard to get otherwise:
+
+- **Whether the material inherits behaviour.** A `MaterialFunctionCall` anywhere in a tracked chain
+  (opacity, emissive, base colour, metallic, roughness …) means part of the look is decided by a
+  function someone else can change later. A material that was meant to be self-contained but calls a
+  function is not self-contained, and nothing about its own settings says so.
+- **What an instance overrides.** An instance whose values have drifted from its parent is a common
+  cause of "wrong in game, right in the editor".
+
+The chain walk is bounded in both node count and depth. A material graph can contain a cycle through
+a function call, and an unbounded walk would never return.
+
+One fix worth recording: a parameter value was first rendered with `str()`, which for a struct yields
+`<Struct 'LinearColor' (0x0000021256AEABA0) {r: 1.0, …}>`. The address changes on every run, so two
+identical materials produced two different reports and nothing could be compared. Struct values are
+now plain JSON, with any address that survives scrubbed.
+
 ## 4z-e. Field names that change when you press Compile
 
 A Blueprint User-Defined Struct names its fields `<field>_<index>_<guid>`:

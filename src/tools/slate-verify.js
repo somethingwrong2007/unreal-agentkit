@@ -15,6 +15,7 @@
 // @ts-check
 
 import { defineTool } from '../lib/tool-kit.js'
+import { auditSlateArguments } from '../lib/slate.js'
 import { inspectUproject } from '../lib/engine.js'
 import {
   evaluateSnapshot, compareRuns, buildSnapshotSpec, ASSERTION_PRESETS,
@@ -23,7 +24,7 @@ import {
   buildCaptureSpec, describeFrame, bindVerification, auditRecords, normalizeIssue,
 } from '../lib/slate-capture.js'
 import { readTextFile } from '../lib/encoding.js'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
 
 const DESCRIPTION = 'Judge a Slate layout from a resolved snapshot instead of opening the editor: clipping, '
@@ -42,7 +43,7 @@ export function registerSlateVerifyTool(ctx) {
       action: {
         type: 'string',
         required: true,
-        enum: ['evaluate', 'generate_spec', 'capture_spec', 'record', 'audit', 'compare', 'presets'],
+        enum: ['evaluate', 'generate_spec', 'capture_spec', 'record', 'audit', 'audit_args', 'compare', 'presets'],
         description: 'evaluate: run assertions over a snapshot. generate_spec: emit the automation spec that '
           + 'produces one. capture_spec: emit the headless Slate capture spec. '
           + 'record: bind an issue list to a captured frame and store the audit record. '
@@ -314,6 +315,31 @@ export function registerSlateVerifyTool(ctx) {
             unified: record.issues,
             recordFile: relative(project.projectDir, file).replace(/\\/g, '/'),
             message: `${record.verdict} · ${record.issues.length} issue(s) bound to ${frame.hash.slice(0, 19)}…`,
+          }
+        }
+
+        if (args.action === 'audit_args') {
+          // Static, no editor: SLATE_ARGUMENT leaves its member uninitialised, so a missed entry in the
+          // constructor's initialiser list reads stack garbage.
+          if (typeof args.file !== 'string' || args.file.length === 0) {
+            return { success: false, action: 'audit_args', message: 'audit_args needs file: a widget header or source path relative to the project.' }
+          }
+          const sourcePath = join(project.projectDir, args.file)
+          if (!existsSync(sourcePath)) {
+            return { success: false, action: 'audit_args', message: `${args.file} does not exist under the project.` }
+          }
+          const findings = auditSlateArguments(readFileSync(sourcePath, 'utf8'), args.file)
+          const risky = findings.filter((finding) => finding.risky === true)
+          return {
+            success: true,
+            action: 'audit_args',
+            file: args.file,
+            findings,
+            riskyCount: risky.length,
+            message: risky.length === 0
+              ? `no uninitialised SLATE_ARGUMENT of a risky type in ${args.file}`
+              : `${risky.length} risky SLATE_ARGUMENT(s) left uninitialised in ${args.file}: `
+                + risky.map((finding) => `${finding.widget}._${finding.arg}`).join(', '),
           }
         }
 

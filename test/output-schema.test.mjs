@@ -25,7 +25,7 @@ mod.apply({
   on: () => {},
 }, {})
 
-assert.equal(Object.keys(tools).length, 21)
+assert.equal(Object.keys(tools).length, 22)
 
 /** A project is needed for most tools; the scratch one is the reference. */
 const PROBE = 'E:/Epic Games/dsh-unreal/slate-probe/SlateProbe.uproject'

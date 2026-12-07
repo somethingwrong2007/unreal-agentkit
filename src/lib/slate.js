@@ -514,3 +514,173 @@ export function slateSlotReference() {
     },
   ]
 }
+
+/**
+ * `SLATE_ARGUMENT` fields a widget's `FArguments` constructor forgets to initialise.
+ *
+ * The macro expands to a **bare member with no zero-initialisation**:
+ *
+ *     #define SLATE_PRIVATE_ARGUMENT_VARIABLE(Type, Name) Type _##Name;
+ *
+ * So a parameter left out of the constructor's initialiser list is whatever was on the stack, and the
+ * header's `= nullptr` default never applies — `InArgs._X` reads garbage. A project hit this for real:
+ * one brush argument was missed, the garbage was stored to a member, and `OnPaint` dereferenced a
+ * code-segment address as `FSlateBrush*`.
+ *
+ * Types whose default construction is already deterministic (`FText`, `FString`, `TArray`,
+ * `TSharedPtr`, delegates …) are safe to omit; scalars, enums, pointers and value types are not.
+ * Findings carry `risky` so a caller can gate on the dangerous ones only.
+ *
+ * @param {string} text
+ * @param {string} [file]
+ * @returns {{ rule: string, file: string, line: number, widget: string, arg: string, type: string, risky: boolean, message: string }[]}
+ */
+export function auditSlateArguments(text, file = '(source)') {
+  const cleaned = stripSlateComments(String(text ?? ''))
+  /** @type {any[]} */
+  const findings = []
+
+  let cursor = 0
+  for (;;) {
+    const begin = /\bSLATE_BEGIN_ARGS\s*\(\s*([A-Za-z_]\w*)\s*\)/.exec(cleaned.slice(cursor))
+    if (begin === null) break
+    const widget = begin[1]
+    const beginAt = cursor + begin.index
+    const endMatch = /\bSLATE_END_ARGS\s*\(\s*\)/.exec(cleaned.slice(beginAt))
+    if (endMatch === null) break
+    const blockEnd = beginAt + endMatch.index + endMatch[0].length
+    const block = cleaned.slice(beginAt, blockEnd)
+
+    // The initialiser list lives between the macro's closing paren and the constructor body's `{`.
+    const openParen = cleaned.indexOf('(', beginAt)
+    const closeParen = matchSlateParen(cleaned, openParen)
+    const initialised = new Set()
+    if (closeParen > 0) {
+      const tail = cleaned.slice(closeParen + 1, blockEnd)
+      const brace = tail.indexOf('{')
+      let initPart = brace === -1 ? '' : tail.slice(0, brace).trimStart()
+      if (initPart.startsWith(':')) initPart = initPart.slice(1)
+      for (const match of initPart.matchAll(/(?:^|,)\s*_([A-Za-z_]\w*)\s*[(\{]/g)) initialised.add(`_${match[1]}`)
+    }
+
+    for (const arg of block.matchAll(/\bSLATE_ARGUMENT\s*\(\s*([^,]+?)\s*,\s*([A-Za-z_]\w*)\s*\)/g)) {
+      const type = arg[1].trim()
+      const name = arg[2]
+      if (initialised.has(`_${name}`)) continue
+      const risky = isRiskySlateType(type)
+      findings.push({
+        rule: risky ? 'slate-argument-uninitialised' : 'slate-argument-uninitialised-safe',
+        file,
+        line: cleaned.slice(0, beginAt + arg.index).split('\n').length,
+        widget,
+        arg: name,
+        type,
+        risky,
+        message: risky
+          ? `${widget} declares SLATE_ARGUMENT(${type}, ${name}) but its FArguments constructor does not initialise _${name}. `
+            + 'The macro leaves the member uninitialised, so a caller that omits it reads whatever was on the stack.'
+          : `${widget} does not initialise _${name} (${type}); this type default-constructs to a defined value, so it is safe.`,
+      })
+    }
+    cursor = blockEnd
+  }
+
+  return findings
+}
+
+/**
+ * Whether an omitted argument of this type reads as garbage rather than a defined value.
+ *
+ * The judgement is deliberately **narrow**: a primitive or a raw pointer is definitely dangerous, and
+ * a few value types make a zero look like a real answer. Everything else — a class, a struct, a
+ * container, a delegate — default-constructs, and treating an unrecognised project struct as
+ * dangerous produces a false alarm on code that is fine (a project type such as
+ * `FMusicPlayerSnapshot` is one). A finding that cries wolf on safe code is worse than a narrower one
+ * that only names the real hazard.
+ *
+ * @param {string} type
+ * @returns {boolean}
+ */
+function isRiskySlateType(type) {
+  const text = type.trim().replace(/\bconst\b/g, '').trim()
+  if (text.includes('*')) return true
+  if (/^(?:bool|char|wchar_t|TCHAR|float|double|int|int8|int16|int32|int64|uint8|uint16|uint32|uint64|SIZE_T|PTRINT|UPTRINT)$/.test(text)) return true
+  // Value types where zero is a plausible-looking value rather than an obviously unset one.
+  if (/^(?:FVector|FVector2D|FVector2f|FVector2Df|FVector4|FRotator|FLinearColor|FColor|FMargin|FDeprecateSlateVector2D)$/.test(text)) return true
+  return false
+}
+
+/**
+ * Remove `//` and block comments, keeping string literals intact so their contents are not mangled.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+function stripSlateComments(text) {
+  /** @type {string[]} */
+  const out = []
+  let index = 0
+  let inString = false
+  while (index < text.length) {
+    const char = text[index]
+    const next = text[index + 1]
+    if (inString) {
+      out.push(char)
+      if (char === '\\') {
+        out.push(next ?? '')
+        index += 2
+        continue
+      }
+      if (char === '"') inString = false
+      index += 1
+      continue
+    }
+    if (char === '"') {
+      inString = true
+      out.push(char)
+      index += 1
+      continue
+    }
+    if (char === '/' && next === '/') {
+      while (index < text.length && text[index] !== '\n') index += 1
+      continue
+    }
+    if (char === '/' && next === '*') {
+      index += 2
+      while (index < text.length && !(text[index] === '*' && text[index + 1] === '/')) index += 1
+      index += 2
+      continue
+    }
+    out.push(char)
+    index += 1
+  }
+  return out.join('')
+}
+
+/**
+ * The index of the paren closing the one at `start`, or -1.
+ *
+ * @param {string} text
+ * @param {number} start
+ * @returns {number}
+ */
+function matchSlateParen(text, start) {
+  if (start < 0) return -1
+  let depth = 0
+  let inString = false
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index]
+    if (inString) {
+      if (char === '\\') index += 1
+      else if (char === '"') inString = false
+      continue
+    }
+    if (char === '"') inString = true
+    else if (char === '(') depth += 1
+    else if (char === ')') {
+      depth -= 1
+      if (depth === 0) return index
+    }
+  }
+  return -1
+}

@@ -32,6 +32,7 @@ import { registerSpecTool } from './src/tools/spec.js'
 import { registerCheckTool } from './src/tools/check.js'
 import { registerSlateVerifyTool } from './src/tools/slate-verify.js'
 import { registerDataExportTool, registerDataExportEditorTool } from './src/tools/data-export.js'
+import { registerMaterialAuditTool } from './src/tools/material-audit.js'
 import { registerApiTool } from './src/tools/api.js'
 import { registerAssetRefsTool } from './src/tools/asset-refs.js'
 
@@ -99,6 +100,10 @@ export function apply(ctx, config = {}) {
   })
   registerApiTool(ctx, { engineRoot })
   registerDataExportEditorTool(ctx, {
+    runEditorSession,
+    defaultTimeoutSeconds: editorTimeoutSeconds,
+  })
+  registerMaterialAuditTool(ctx, {
     runEditorSession,
     defaultTimeoutSeconds: editorTimeoutSeconds,
   })

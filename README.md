@@ -79,7 +79,8 @@ Twenty-one tools, grouped by what you reach for them to do.
 
 | tool | what it does |
 | --- | --- |
-| `ue_slate_verify` | Judge a Slate layout from a resolved snapshot instead of opening the editor: clipping, fill pairing, padding, visibility chains. |
+| `ue_slate_verify` | Judge a Slate layout from a resolved snapshot instead of opening the editor: clipping, fill pairing, padding, visibility chains. `audit_args` statically finds `SLATE_ARGUMENT` fields a widget's constructor forgets to initialise. |
+| `ue_material_audit` | Read a material's parameters, blend and shading mode, and the node chains behind opacity, emissive and the rest; reports whether a `MaterialFunctionCall` makes it inherit behaviour, and what an instance overrides. |
 
 **Remember**
 
@@ -106,7 +107,7 @@ or link a checkout you are working on:
 }
 ```
 
-Then restart the Host. All twenty-one tools appear as `ue_*`.
+Then restart the Host. All twenty-two tools appear as `ue_*`.
 
 ## Requirements
 
