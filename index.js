@@ -34,6 +34,7 @@ import { registerSlateVerifyTool } from './src/tools/slate-verify.js'
 import { registerDataExportTool, registerDataExportEditorTool } from './src/tools/data-export.js'
 import { registerMaterialAuditTool } from './src/tools/material-audit.js'
 import { registerUmgExportTool } from './src/tools/umg-export.js'
+import { registerPluginsTool } from './src/tools/plugins.js'
 import { registerApiTool } from './src/tools/api.js'
 import { registerAssetRefsTool } from './src/tools/asset-refs.js'
 
@@ -112,6 +113,7 @@ export function apply(ctx, config = {}) {
     runEditorSession,
     defaultTimeoutSeconds: editorTimeoutSeconds,
   })
+  registerPluginsTool(ctx)
 
   // Inject what the project already taught earlier sessions. This is the part that
   // removes the amnesia: the agent starts knowing the conventions and pitfalls
