@@ -286,7 +286,7 @@ export function renderPropertyValue(value, depth = 0) {
  * @param {number} timeoutMs
  * @returns {Promise<{ code: number, detail: string, missing?: boolean }>}
  */
-function runPython(executable, args, env, timeoutMs) {
+export function runPython(executable, args, env, timeoutMs) {
   return new Promise((resolve) => {
     execFile(
       executable,

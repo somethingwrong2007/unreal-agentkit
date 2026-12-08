@@ -83,6 +83,7 @@ Twenty-one tools, grouped by what you reach for them to do.
 | `ue_material_audit` | Read a material's parameters, blend and shading mode, and the node chains behind opacity, emissive and the rest; reports whether a `MaterialFunctionCall` makes it inherit behaviour, and what an instance overrides. |
 | `ue_umg_export` | Export a Widget Blueprint's hierarchy as compact JSON, offline and sub-second. `withGeometry`/`withImage` request live Slate bounds and a PNG, which require a C++ helper plugin (UE-UMG-MCP or similar) because UE Python guards `WidgetBlueprint.WidgetTree`. |
 | `ue_plugins` | Discover which plugins a project actually runs — project-owned and engine plugins, effective enabled state including EnabledByDefault, where each comes from and why. Offline; compact by default, with find/summary/verbose. |
+| `ue_asset_search` | Search assets offline: `find` matches .uasset/.umap names and paths without parsing (fast over 28k files); `classes` parses candidates in one batch and matches the classes inside each package. |
 
 **Remember**
 
@@ -109,7 +110,7 @@ or link a checkout you are working on:
 }
 ```
 
-Then restart the Host. All twenty-four tools appear as `ue_*`.
+Then restart the Host. All twenty-five tools appear as `ue_*`.
 
 ## Requirements
 
