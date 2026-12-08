@@ -33,6 +33,7 @@ import { registerCheckTool } from './src/tools/check.js'
 import { registerSlateVerifyTool } from './src/tools/slate-verify.js'
 import { registerDataExportTool, registerDataExportEditorTool } from './src/tools/data-export.js'
 import { registerMaterialAuditTool } from './src/tools/material-audit.js'
+import { registerUmgExportTool } from './src/tools/umg-export.js'
 import { registerApiTool } from './src/tools/api.js'
 import { registerAssetRefsTool } from './src/tools/asset-refs.js'
 
@@ -104,6 +105,10 @@ export function apply(ctx, config = {}) {
     defaultTimeoutSeconds: editorTimeoutSeconds,
   })
   registerMaterialAuditTool(ctx, {
+    runEditorSession,
+    defaultTimeoutSeconds: editorTimeoutSeconds,
+  })
+  registerUmgExportTool(ctx, {
     runEditorSession,
     defaultTimeoutSeconds: editorTimeoutSeconds,
   })

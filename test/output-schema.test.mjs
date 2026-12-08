@@ -25,7 +25,7 @@ mod.apply({
   on: () => {},
 }, {})
 
-assert.equal(Object.keys(tools).length, 22)
+assert.equal(Object.keys(tools).length, 23)
 
 // Every tool must be loadable, not merely registered. The host refuses a tool whose output declares a
 // schema but no render, and refusing one tool fails the whole plugin: this bundle spent a reload in

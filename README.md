@@ -81,6 +81,7 @@ Twenty-one tools, grouped by what you reach for them to do.
 | --- | --- |
 | `ue_slate_verify` | Judge a Slate layout from a resolved snapshot instead of opening the editor: clipping, fill pairing, padding, visibility chains. `audit_args` statically finds `SLATE_ARGUMENT` fields a widget's constructor forgets to initialise. |
 | `ue_material_audit` | Read a material's parameters, blend and shading mode, and the node chains behind opacity, emissive and the rest; reports whether a `MaterialFunctionCall` makes it inherit behaviour, and what an instance overrides. |
+| `ue_umg_export` | Export a Widget Blueprint's hierarchy as compact JSON, offline and sub-second. `withGeometry`/`withImage` request live Slate bounds and a PNG, which require a C++ helper plugin (UE-UMG-MCP or similar) because UE Python guards `WidgetBlueprint.WidgetTree`. |
 
 **Remember**
 
@@ -107,7 +108,7 @@ or link a checkout you are working on:
 }
 ```
 
-Then restart the Host. All twenty-two tools appear as `ue_*`.
+Then restart the Host. All twenty-three tools appear as `ue_*`.
 
 ## Requirements
 

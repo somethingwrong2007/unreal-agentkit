@@ -47,7 +47,7 @@ function strictContext() {
 {
   const { ctx, tools, sections } = strictContext()
   assert.doesNotThrow(() => mod.apply(ctx, {}), 'apply must not throw on a strict context')
-  assert.equal(tools.length, 22, 'all twenty-two tools register')
+  assert.equal(tools.length, 23, 'all twenty-three tools register')
   ok('apply survives a context that throws on undeclared service access')
 
   assert.equal(sections.length, 1, 'one prompt section is contributed')
@@ -71,7 +71,7 @@ function strictContext() {
   const tools = []
   const ctx = { tools: { register: (definition) => tools.push(definition) }, logger: { debug() {} } }
   assert.doesNotThrow(() => mod.apply(ctx, {}), 'apply works without a prompt service')
-  assert.equal(tools.length, 22)
+  assert.equal(tools.length, 23)
   ok('apply works on a host with no prompt service')
 }
 
