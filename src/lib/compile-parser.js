@@ -214,6 +214,62 @@ export function decideBuildSuccess(input) {
 }
 
 /**
+ * Say whether a successful build actually produced a fresh DLL, or found everything up to date.
+ *
+ * Why this matters: an agent that cannot tell "rebuilt" from "nothing to do" treats a successful but
+ * quiet build as suspect, deletes `Binaries/*.dll` and `Intermediate/...`, and rebuilds — which throws
+ * away UBT's makefile state and makes the *next* build slower and less reliable. Both states mean the
+ * DLL is current; only the action differs. Making that explicit removes the reason to delete artifacts.
+ *
+ * The signals come from UBT's own output: `Building <targets>...`, `Linking ...`, and the action count
+ * it prints when work was done. A quiet success is `up-to-date`.
+ *
+ * @param {string} text merged build output
+ * @param {boolean} success whether the build succeeded
+ * @returns {{ state: 'rebuilt'|'linked'|'up-to-date'|'failed', hint: string }}
+ */
+export function describeBuildState(text, success) {
+  if (!success) {
+    return {
+      state: 'failed',
+      hint: 'Errors must be fixed before the DLL can be trusted. Do not delete build artifacts to '
+        + 'work around a compile error — fix the reported file and line, then rebuild.',
+    }
+  }
+  const lines = text.replace(/\r/g, '\n').split('\n')
+  let linked = false
+  let compiled = false
+  for (const line of lines) {
+    if (/\bLinking\b/i.test(line)) linked = true
+    if (/\bCompiling\b|\.cpp\b/i.test(line) && /\bwarning\b|\bcompile\b/i.test(line)) compiled = true
+    if (/^Building\s+\S+/i.test(line.trim())) compiled = true
+    // UBT prints the action count it executed; any non-zero count means real work happened.
+    const count = /(\d+)\s+action(?:s)?\s+(?:have been|to be)?\s*(?:executed|built|run)/i.exec(line)
+      ?? /Building\s+(\d+)\s+action/i.exec(line)
+    if (count !== null && Number(count[1]) > 0) compiled = true
+  }
+  if (linked) {
+    return {
+      state: 'linked',
+      hint: 'The module was compiled and linked; the DLL is current. Do not delete build artifacts to '
+        + 'force another build — that discards UBT incremental state.',
+    }
+  }
+  if (compiled) {
+    return {
+      state: 'rebuilt',
+      hint: 'UBT rebuilt this target; the DLL is current. Do not delete build artifacts — the next '
+        + 'incremental build is already correct.',
+    }
+  }
+  return {
+    state: 'up-to-date',
+    hint: 'UBT found the target up to date: existing DLLs are valid and nothing needed rebuilding. '
+      + 'Do not delete Binaries or Intermediate to force a rebuild — that only makes the next build slower.',
+  }
+}
+
+/**
  * Group diagnostics into the handful of causes an agent can act on.
  *
  * A single Unreal build often prints dozens of cascading errors, most of which are

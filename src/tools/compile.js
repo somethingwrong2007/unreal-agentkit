@@ -19,7 +19,7 @@
 import { defineTool } from '../lib/tool-kit.js'
 import { resolveEngineLayout, inspectUproject, readEngineAssociation, hostPlatform } from '../lib/engine.js'
 import { runProcess } from '../lib/process.js'
-import { decideBuildSuccess, parseCompileOutput, summarizeBuild, groupDiagnostics } from '../lib/compile-parser.js'
+import { decideBuildSuccess, parseCompileOutput, summarizeBuild, groupDiagnostics, describeBuildState } from '../lib/compile-parser.js'
 import { looksLikeDllLock, mentionsLiveCoding, lockedFileFrom, describeLock, retryDelayMs, shouldRetry } from '../lib/dll-lock.js'
 import { pickDefaultTarget, buildTargetString } from '../lib/targets.js'
 import { existsSync, readFileSync } from 'node:fs'
@@ -48,7 +48,9 @@ const COMPILE_TAIL_BYTES = 4 * 1024 * 1024
 const DESCRIPTION = 'Build one Unreal target with UnrealBuildTool and return structured diagnostics. '
   + 'Builds on the same engine are serialized, because UnrealBuildTool is single-instance per engine and an '
   + 'editor session locks the module DLLs; a build waits for it or reports the engine as busy. '
-  + 'Compilation runs headless through UnrealBuildTool, never through a live editor.'
+  + 'Compilation runs headless through UnrealBuildTool, never through a live editor. '
+  + 'A successful build reports buildState (up-to-date, rebuilt or linked). In every success case the '
+  + 'DLL is current: do not delete Binaries or Intermediate to force a rebuild — use clean:true for that.'
 
 /**
  * @param {any} ctx
@@ -121,6 +123,8 @@ export function registerCompileTool(ctx, deps) {
         additionalProperties: false,
         properties: {
           success: { type: 'boolean', required: true },
+          buildState: { type: 'string' },
+          buildHint: { type: 'string' },
           exitCode: { type: 'integer', required: true },
           timedOut: { type: 'boolean', required: true },
           durationMs: { type: 'integer', required: true },
@@ -537,8 +541,11 @@ export function registerCompileTool(ctx, deps) {
             // Recording is bookkeeping; it must not fail a completed build.
           }
 
+          const buildState = describeBuildState(mergedOutput, success)
           return {
             success,
+            buildState: buildState.state,
+            buildHint: buildState.hint,
             exitCode: result.exitCode ?? -1,
             timedOut: result.timedOut,
             durationMs: result.durationMs,
@@ -666,6 +673,8 @@ function buildBlockedByEditor(editors, projectName) {
   const where = first.projectFile === undefined ? projectName : first.projectFile
   return {
     success: false,
+    buildState: 'failed',
+    buildHint: 'The editor holds the module DLLs, so this build never linked. Close the editor; do not delete Binaries or Intermediate.',
     exitCode: -1,
     timedOut: false,
     durationMs: 0,
@@ -699,6 +708,8 @@ function buildBlockedByEditor(editors, projectName) {
 function buildBusy(holder, module, resource) {
   return {
     success: false,
+    buildState: 'failed',
+    buildHint: 'The build did not run because the engine was busy; no DLL was changed. Retry later; do not delete build artifacts.',
     exitCode: -1,
     timedOut: false,
     durationMs: 0,
@@ -735,6 +746,8 @@ function buildFailure(error) {
   const code = error instanceof Error && 'code' in error ? String(error.code) : undefined
   return {
     success: false,
+    buildState: 'failed',
+    buildHint: 'The build could not start; no DLL was changed. Fix the setup problem; do not delete build artifacts.',
     exitCode: -1,
     timedOut: false,
     durationMs: 0,
@@ -813,6 +826,13 @@ function renderCompile(value) {
     counts: { error: value.errorCount, warning: value.warningCount },
     durationMs: value.durationMs,
   }))
+
+  // The state is the answer to "is the DLL current?" — say it plainly so the reader never needs to
+  // delete artifacts to find out.
+  if (value.success === true && value.buildState !== undefined) {
+    lines.push(`DLL state: ${value.buildState}`)
+    if (typeof value.buildHint === 'string') lines.push(value.buildHint)
+  }
 
   if (value.attempts > 1) lines.push(`Build attempts: ${value.attempts}`)
 
