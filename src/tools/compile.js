@@ -682,7 +682,8 @@ function buildBlockedByEditor(editors, projectName) {
       severity: 'error',
       code: 'UE_EDITOR_OPEN',
       message: `${which} already has ${where} open, so this build cannot link: the editor holds the `
-        + 'project\'s module DLLs and the linker would fail with LNK1104. Close that editor, run the work '
+        + 'project\'s module DLLs and the linker would fail with LNK1104. Use ue_editor_process '
+        + '(action:list, then action:close) to close that editor gracefully, run the work '
         + 'through ue_editor_session (which takes the project lease), or pass ignoreOpenEditor:true to '
         + 'build anyway and let the link decide.',
     }],

@@ -84,6 +84,7 @@ Twenty-one tools, grouped by what you reach for them to do.
 | `ue_umg_export` | Export a Widget Blueprint's hierarchy as compact JSON, offline and sub-second. `withGeometry`/`withImage` request live Slate bounds and a PNG, which require a C++ helper plugin (UE-UMG-MCP or similar) because UE Python guards `WidgetBlueprint.WidgetTree`. |
 | `ue_plugins` | Discover which plugins a project actually runs — project-owned and engine plugins, effective enabled state including EnabledByDefault, where each comes from and why. Offline; compact by default, with find/summary/verbose. |
 | `ue_asset_search` | Search assets offline: `find` matches .uasset/.umap names and paths without parsing (fast over 28k files); `classes` parses candidates in one batch and matches the classes inside each package. |
+| `ue_editor_process` | List running Unreal Editors and the projects they hold, or close one with WM_CLOSE + verified exit. Force needs `force:true`; `trusted:true` lets a caller that launched the editor skip the ownership gate. |
 
 **Remember**
 
@@ -110,7 +111,7 @@ or link a checkout you are working on:
 }
 ```
 
-Then restart the Host. All twenty-five tools appear as `ue_*`.
+Then restart the Host. All twenty-six tools appear as `ue_*`.
 
 ## Requirements
 
