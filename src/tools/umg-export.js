@@ -219,11 +219,11 @@ export function registerUmgExportTool(ctx, deps) {
       return {
         success: !failed, action: 'export', source: 'editor', assetPath: args.assetPath,
         widgets, widgetCount: widgets.length,
-        ...(result.image !== undefined ? { image: result.image } : {}),
+        ...(result.image != null ? { image: result.image } : {}),
         warnings, errors,
         ...(failed ? { reason: 'export-failed', error: errors.join('; ') } : {}),
         message: `${widgets.length} widget(s) from the editor`
-          + `${result.image !== undefined ? `, image at ${result.image.path}` : ''}.`,
+          + `${result.image != null ? `, image at ${result.image.path}` : ''}.`,
       }
     },
   }))

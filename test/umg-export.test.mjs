@@ -114,7 +114,35 @@ function tool() {
   ok('a request with no asset path is refused at the argument boundary')
 }
 
-// 10) the editor path reports the protected-property limit rather than an empty success
+// 10) a null image in the editor result must not crash the renderer
+{
+  /** @type {Record<string, any>} */
+  const tools = {}
+  registerUmgExportTool(
+    { tools: { register: (t) => { tools[t.name] = t } } },
+    {
+      runEditorSession: async (opts) => {
+        const fs = await import('node:fs')
+        const request = JSON.parse(fs.readFileSync(opts.env.UE_CODE_PIPELINE_REQUEST, 'utf8'))
+        fs.writeFileSync(request.resultPath, JSON.stringify({
+          widgets: [{ name: 'Root', class: 'CanvasPanel', geometry: null, properties: {} }],
+          widgetCount: 1, errors: [], warnings: [], image: null,
+        }), 'utf8')
+        return { exitCode: 0 }
+      },
+    },
+  )
+  // A Python `None` serialises to JSON null. `result.image !== undefined` would be true for null and
+  // then `result.image.path` throws, taking down the whole tool call after a successful render.
+  const r = await tools.ue_umg_export.execute({
+    uprojectPath: UPROJECT, assetPath: '/Game/MenuSystem/Menu/WBP_UploadDrone', withImage: true,
+  }, {})
+  assert.equal(r.success, true, 'a null image must not turn a successful export into a crash')
+  assert.equal(r.image, undefined, 'a null image is omitted, not emitted')
+  ok('a null image in the editor result is handled without crashing')
+}
+
+// 11) the editor path reports the protected-property limit rather than an empty success
 {
   /** @type {Record<string, any>} */
   let captured = ''
