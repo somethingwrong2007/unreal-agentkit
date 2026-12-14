@@ -37,6 +37,7 @@ import { registerUmgExportTool } from './src/tools/umg-export.js'
 import { registerPluginsTool } from './src/tools/plugins.js'
 import { registerAssetSearchTool } from './src/tools/asset-search.js'
 import { registerEditorProcessTool } from './src/tools/editor-process.js'
+import { registerMigrateTool } from './src/tools/migrate.js'
 import { registerApiTool } from './src/tools/api.js'
 import { registerAssetRefsTool } from './src/tools/asset-refs.js'
 
@@ -118,6 +119,7 @@ export function apply(ctx, config = {}) {
   registerPluginsTool(ctx)
   registerAssetSearchTool(ctx)
   registerEditorProcessTool(ctx)
+  registerMigrateTool(ctx)
 
   // Inject what the project already taught earlier sessions. This is the part that
   // removes the amnesia: the agent starts knowing the conventions and pitfalls
