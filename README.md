@@ -1,108 +1,18 @@
 # unreal-agentkit
 
-Twenty-one tools that let an AI agent **build, read, verify and edit Unreal Engine C++ and Blueprints
-without keeping the editor open**.
+A [DeepSeek Harness](https://github.com/deepseek-ai) bundle for Unreal Engine projects. 27 tools, all prefixed `ue_*`. Most of them never open an editor.
 
-It is a [DeepSeek Harness](https://github.com/deepseek-ai) bundle plugin. Every tool works headlessly:
-no MCP server, no live editor session, no T3D dumps, no LLM calls inside the tools.
+The point is to cut the waiting out of Unreal C++ work: finding out why a build failed, where a symbol is defined, what an engine function is actually called, and what a Blueprint graph does.
 
-The full inventory is [below](#the-tools).
-
-## Why it exists
-
-Translating Unreal gameplay from Blueprint to C++ is mostly waiting. Compiling to find a typo,
-opening the editor to read what a Blueprint does, guessing at an engine signature and learning the
-truth from the compiler.
-
-The tools attack that directly:
-
-- **compile** returns diagnostics already decoded, grouped by file, and — when a build fails with no
-  diagnostic at all — says so instead of reporting success.
-- **navigate / read_symbol** answer "where is this and who calls it" in milliseconds from a cached
-  index, so the agent stops grepping.
-- **ue_api** reads the engine headers, because a confident wrong API is worse than no API. It also
-  answers *no*: `SWidget::Resize` reports "SWidget declares no member named Resize".
-- **blueprint_export** parses the `.uasset` directly for the graph and its execution flow, which is
-  the one thing a screenshot cannot give.
-- **edit** encodes the shapes with exactly one correct form (an interface's dual class, a dynamic
-  delegate's macro suffix, the three places a replicated property must appear), and **claims** every
-  file it writes so a later build can attribute errors back to the change that caused them.
-
-## The tools
-
-Twenty-one tools, grouped by what you reach for them to do.
-
-**Build and run** — everything runs headless; nothing needs an editor open.
-
-| tool | what it does |
-| --- | --- |
-| `ue_compile` | Build one target with UnrealBuildTool, return structured diagnostics (file, line, code), group them by file, and detect a module whose dependency is missing. Decodes GBK compiler output, and says so when a build fails with no diagnostic at all. |
-| `ue_editor_session` | Run `UnrealEditor-Cmd` for one commandlet or one Python script, with the script path checked before the engine is started. |
-| `ue_verify` | Run automation tests headlessly and return a pass/fail list with the runtime errors that failed them. |
-| `ue_log` | Read the project's logs: list files, read a slice with a resumable byte cursor, follow the live log, or summarise what repeats. |
-
-**Understand the C++** — a cached symbol index, so the agent stops grepping.
-
-| tool | what it does |
-| --- | --- |
-| `ue_project` | One call for the shape of a project: modules, targets, engine, plugins, obvious hazards. |
-| `ue_symbols` | The reflected surface of a type: parent class, every `UPROPERTY`/`UFUNCTION` with specifiers, includes to copy. |
-| `ue_navigate` | Definition, every reference classified read/write, callers to depth 5, inheritance chain, and what breaks if a file changes. |
-| `ue_read_symbol` | One symbol's body plus its callers' signatures — the impact of an edit without reading the file. |
-| `ue_similar` | Prior art: which existing classes already solve a similar problem, ranked with reasons. |
-
-**Write the C++**
-
-| tool | what it does |
-| --- | --- |
-| `ue_edit` | Structural edits with Unreal's rules built in: `UPROPERTY`, `UFUNCTION`, includes in the right position, class scaffolding, Slate widgets, module dependencies — plus presets for the shapes with one correct form: interfaces, delegates, log categories, replicated properties, DataTable rows. Claims every file it writes. |
-| `ue_spec` | Read or write a module contract: what it may depend on, what it promises. |
-| `ue_check` | Verify a module against its contract and report each violation with file and line. |
-
-**Look up the engine**
-
-| tool | what it does |
-| --- | --- |
-| `ue_api` | The exact signature, declaring header and module for an engine type or member, read from the installed engine — including the negative answer: *"`SWidget` declares no member named `Resize`"*. |
-
-**Read assets**
-
-| tool | what it does |
-| --- | --- |
-| `ue_data_export` | Read a DataTable or any package's stored properties **without an editor**, in about 160 ms. |
-| `ue_data_export_editor` | The same question answered by loading the asset in a headless editor — slower, and the only path that also lists properties left at their class default. |
-| `ue_blueprint_export` | A Blueprint's graph as data for C++ translation: normalised types, variables with their specifiers, per-graph nodes, and execution flows derived from exec-pin wiring. |
-| `ue_asset_op` | Create, duplicate or move assets and save them. |
-| `ue_asset_refs` | Who references an asset, and clearing the redirectors a move left behind. |
-
-**Verify what it looks like**
-
-| tool | what it does |
-| --- | --- |
-| `ue_slate_verify` | Judge a Slate layout from a resolved snapshot instead of opening the editor: clipping, fill pairing, padding, visibility chains. `audit_args` statically finds `SLATE_ARGUMENT` fields a widget's constructor forgets to initialise. |
-| `ue_material_audit` | Read a material's parameters, blend and shading mode, and the node chains behind opacity, emissive and the rest; reports whether a `MaterialFunctionCall` makes it inherit behaviour, and what an instance overrides. |
-| `ue_umg_export` | Export a Widget Blueprint's hierarchy as compact JSON, offline and sub-second — widget classes, FText and authored properties from the `.uasset`. `withGeometry`/`withImage` request live Slate bounds and a rendered PNG, which stock UE Python cannot provide (`WidgetBlueprint.WidgetTree` is guarded); they report that limit plainly when no project plugin exposes them. |
-| `ue_plugins` | Discover which plugins a project actually runs — project-owned and engine plugins, effective enabled state including EnabledByDefault, where each comes from and why. Offline; compact by default, with find/summary/verbose. |
-| `ue_asset_search` | Search assets offline: `find` matches .uasset/.umap names and paths without parsing (fast over 28k files); `classes` parses candidates in one batch and matches the classes inside each package. |
-| `ue_editor_process` | List running Unreal Editors and the projects they hold, or close one with WM_CLOSE + verified exit. Force needs `force:true`; `trusted:true` lets a caller that launched the editor skip the ownership gate. |
-| `ue_migrate_assets` | Move Unreal assets between projects offline: read each package's /Game/ dependencies and copy the assets, optionally following the whole dependency chain, preserving Content-relative paths so references stay valid. No editor needed. |
-
-**Remember**
-
-| tool | what it does |
-| --- | --- |
-| `ue_memory` | Durable facts about the project, in a hot file that is always injected and per-module cold files read on demand. |
-| `ue_workspace` | Where agent work lives: audit stray files, init the scratch area, and claim paths so build errors can be attributed. |
+No MCP server, no T3D dumps, no LLM calls inside the tools. A few tools need the engine and start their own headless session.
 
 ## Install
-
-As a DSH bundle, from this repository:
 
 ```bash
 pnpm add "unreal-agentkit@git+https://github.com/somethingwrong2007/unreal-agentkit.git"
 ```
 
-or link a checkout you are working on:
+Or link a checkout you are editing:
 
 ```jsonc
 // profile package.json
@@ -112,72 +22,119 @@ or link a checkout you are working on:
 }
 ```
 
-Then restart the Host. All twenty-seven tools appear as `ue_*`.
+Restart the Host afterwards.
 
 ## Requirements
 
 | | |
 | --- | --- |
-| OS | Windows (the build and editor paths are Windows first) |
-| Engine | Unreal Engine 5.x, located through the project's `EngineAssociation` |
-| Project | a real `.uproject` — the tools resolve modules, targets and the engine from it |
-| Python | optional. The offline asset reader runs on the Python that ships with the Host; without one, only that tool degrades, and it says so |
+| OS | Windows first; the build and editor paths assume it |
+| Engine | UE 5.x, found through the project's `EngineAssociation` |
+| Project | a real `.uproject`; modules, targets and engine root are resolved from it |
+| Python | optional, only for the offline asset reader. Without it that one tool says so and the rest still work |
 
-No editor needs to be running. The tools that do need one (`ue_editor_session`, `ue_asset_op`,
-`ue_asset_refs`, `ue_data_export_editor`, `ue_verify`, and `ue_blueprint_export`'s fallback) start
-their own headless session and stop it again.
+No editor needs to be running. These tools start and stop their own headless session: `ue_editor_session`, `ue_asset_op`, `ue_asset_refs`, `ue_data_export_editor`, `ue_verify`, and `ue_blueprint_export` on its fallback path.
 
-## What is verified, and what is not
+## The tools
 
-This matters more than a feature list, so it is stated plainly.
+**Build and run**
 
-Verified against a real UE 5.8 install and real projects:
+| tool | what it does |
+| --- | --- |
+| `ue_compile` | Build a target with UBT. Returns file/line/code diagnostics, groups them by file, decodes GBK output, and says so when a build fails without emitting a diagnostic. Reports `buildState` so callers know whether the DLL was rebuilt or already current, and `UE_ENGINE_BUSY` when another process holds the engine. |
+| `ue_editor_session` | Run `UnrealEditor-Cmd` with a commandlet or Python script. Checks the script path before starting the engine, because UE silently skips a missing script and exits 0. |
+| `ue_verify` | Run automation tests headlessly with a pass/fail list and the runtime errors that failed them. |
+| `ue_log` | List log files, read a slice with a resumable byte cursor, follow the live log, or summarise repeated messages. |
+| `ue_editor_process` | List running Unreal Editors and which project each has open. Close one with WM_CLOSE and verify it exited. `force:true` escalates to `taskkill /F`; `trusted:true` skips the ownership check for an editor this caller started. |
 
-- compile with structured, GBK-decoded diagnostics, including the "failed with no diagnostic" case
+**Read C++**
+
+| tool | what it does |
+| --- | --- |
+| `ue_project` | Modules, targets, engine, plugins and obvious hazards in one call. |
+| `ue_symbols` | A type's reflected surface: parent, `UPROPERTY`/`UFUNCTION` with specifiers, includes to copy. |
+| `ue_navigate` | Definition, references by read/write, callers to depth 5, inheritance, and impact of changing a file. |
+| `ue_read_symbol` | One function body and its callers' signatures, without reading the whole file. |
+| `ue_similar` | Existing classes that solve a similar problem, ranked with reasons. |
+
+**Write C++**
+
+| tool | what it does |
+| --- | --- |
+| `ue_edit` | Structural edits with Unreal's rules applied: `UPROPERTY`, `UFUNCTION`, include placement, class scaffolding, Slate widgets, Build.cs dependencies. Includes presets for interfaces, delegates, log categories, replicated properties and DataTable rows. Claims every file it writes so later build errors can be attributed. |
+| `ue_spec` | Read or write a module contract: what it may depend on and what it promises. |
+| `ue_check` | Check a module against its contract, with file and line for each violation. |
+
+**Engine API**
+
+| tool | what it does |
+| --- | --- |
+| `ue_api` | Signature, declaring header and module for an engine type or member, read from the installed engine. Returns negative answers too, e.g. "`SWidget` declares no member named `Resize`". |
+
+**Assets**
+
+| tool | what it does |
+| --- | --- |
+| `ue_data_export` | Read a DataTable or any package's stored properties without an editor, in about 160 ms. |
+| `ue_data_export_editor` | Same, through a headless editor. Slower, but the only path that lists properties left at their class default. |
+| `ue_blueprint_export` | A Blueprint's graph as data: types, variables with specifiers, per-graph nodes, execution flow from exec-pin wiring. |
+| `ue_asset_op` | Create, duplicate or move assets and save them. |
+| `ue_asset_refs` | Find referencers of an asset and clear redirectors left by a move. |
+| `ue_asset_search` | `find` matches .uasset/.umap names and paths by walking Content without parsing. `classes` parses a bounded set of candidates with the vendored reader and matches class names. |
+| `ue_migrate_assets` | Copy assets between projects offline. Reads `/Game/` dependencies from each package, optionally follows the chain, and preserves Content-relative paths. `plan` writes nothing, `migrate` copies, `verify` checks the destination. |
+| `ue_plugins` | Report which plugins a project actually runs, including default-on ones that are not declared. Offline. `summary` for counts, `find` by name, `verbose` for the full engine list. |
+
+**Layout and visuals**
+
+| tool | what it does |
+| --- | --- |
+| `ue_slate_verify` | Check a Slate layout from a snapshot for clipping, fill pairing, padding and visibility chains. `audit_args` finds `SLATE_ARGUMENT` fields a constructor leaves uninitialised. |
+| `ue_material_audit` | Read a material's parameters and the node chains behind opacity, emissive and the rest. Reports `MaterialFunctionCall` use and the overrides on an instance. |
+| `ue_umg_export` | Export a Widget Blueprint's hierarchy as compact JSON from the `.uasset`, offline. `withGeometry` and `withImage` need live Slate data, which stock UE Python cannot read (`WidgetBlueprint.WidgetTree` is guarded); they report that limit rather than returning an empty result. |
+
+**Memory**
+
+| tool | what it does |
+| --- | --- |
+| `ue_memory` | Durable notes about the project. A hot file is always injected; per-module files are read on demand. |
+| `ue_workspace` | Audit stray files, set up the scratch area, and claim paths so build errors can be attributed. |
+
+## What has and has not been exercised
+
+Checked against a real UE 5.8 install:
+
+- compile, including GBK decoding and the "failed with no diagnostic" case
 - symbol index, navigation, impact analysis, prior-art search, contract checks
-- Slate scaffold → capture spec → headless automation → a real rendered PNG (24 KB, asserted non-uniform)
-- Blueprint export with execution flow derived from exec-pin wiring
-- offline DataAsset reads through a vendored parser, in ~160 ms, with no editor
-- engine API lookup including the negative answers
-- five boilerplate presets applied to one actor and **compiled**: `Result: Succeeded`
+- Slate scaffold → capture spec → headless automation → rendered PNG
+- Blueprint export with execution flow from exec-pin wiring
+- offline DataAsset reads in about 160 ms
+- engine API lookup, including negative answers
+- five boilerplate presets applied to one actor and compiled (`Result: Succeeded`)
+- asset migration into a temporary project, with 21 dependencies copied and verified
 
-Not verified, and stated as such in the code:
+Not exercised here:
 
-- the headless **DataTable** export path is written to the shipped contract and unit-tested against
-  synthetic snapshots, but no project available here contained a DataTable, so the extraction was
-  never observed
-- the geometry half of `ue_slate_verify` (`generate_spec`) has never run end to end
+- the headless DataTable export path. It is unit-tested against synthetic snapshots, but no project available had a DataTable to try it on.
+- `ue_slate_verify generate_spec` end to end.
 
-## Repository layout
+## Layout
 
 ```
 index.js            tool registration
-client.js           optional DSH Web UI cards for ue_compile / ue_editor_session
-src/tools/          one module per tool, plus the Python scripts that run inside the editor
-src/lib/            the pieces the tools share: gate, claims, encoding, engine API, presets
-src/bp/             Blueprint package parsing and normalisation
+client.js           optional Web UI cards for ue_compile / ue_editor_session
+src/tools/          one module per tool, plus scripts that run inside the editor
+src/lib/            shared pieces: gate, claims, encoding, engine API, presets
+src/bp/             Blueprint package parsing
 vendor/             third-party code, see vendor/uasset_read/NOTICE.md
-docs/DESIGN.md      why each decision is what it is
-docs/DETAIL.md      the contracts: schemas, lease model, failure reasons
-test/               322 assertions across 30 suites, run with `node test/<name>.test.mjs`
+docs/DESIGN.md      why decisions were made
+docs/DETAIL.md      schemas, lease model, failure reasons
+test/               416 assertions in 39 files; run node test/<name>.mjs
 ```
 
 ## Licensing
 
-MIT for this project's own code — see [LICENSE](LICENSE).
+MIT for this project's own code, see [LICENSE](LICENSE).
 
-### One dependency has an unresolved licence
+`vendor/uasset_read` is third-party. At the commit vendored here, upstream has no `LICENSE` and no `license` field in `pyproject.toml`, so its terms are not stated anywhere. It is vendored because the alternative was making every installer run `pip install` and pin a Python version, while the Host already ships an interpreter.
 
-`vendor/uasset_read` (used by `ue_data_export`, and by nothing else) is third-party code. At the
-commit vendored here the upstream repository has **no `LICENSE` file and no `license` field in
-`pyproject.toml`**, so its terms are not stated anywhere a reader can check.
-
-It is vendored because the alternative was asking every installer to `pip install` something and pin a
-Python version — and the Host already ships an interpreter, so this path costs an installer nothing.
-
-**If you redistribute this repository or publish it to a registry, resolve that licence first.** The
-full status, what is in the tree, and how to remove the dependency are in [NOTICE](NOTICE). Removing
-it is a two-line change: delete `vendor/`, drop `vendor` from `files` in `package.json`, and
-`ue_data_export` degrades to naming `ue_data_export_editor` instead.
-
-The rest of the repository is unencumbered.
+Resolve that licence before redistributing or publishing. [NOTICE](NOTICE) records the status, what is in the tree, and how to remove the dependency. Removing it is three steps: delete `vendor/`, drop `vendor` from `files` in `package.json`; `ue_data_export` then degrades to pointing at `ue_data_export_editor`.
