@@ -348,3 +348,25 @@ export function summarizeBuild(input) {
   parts.push(`${(input.durationMs / 1000).toFixed(1)}s`)
   return parts.join(' · ')
 }
+
+/**
+ * Build the UBT argv tail for optional compile modes.
+ *
+ * Kept separate from the build loop so single-file / NoPCH wiring can be tested without running UBT.
+ * UBT single-file mode always rebuilds the named file and does not link it, so it cannot surface
+ * linker errors — that limit belongs here in the contract, not in a surprise at call time.
+ *
+ * @param {{ clean?: boolean, noPch?: boolean, singleFile?: string, buildDependents?: boolean }} args
+ * @returns {string[]}
+ */
+export function compileModeArgs(args) {
+  /** @type {string[]} */
+  const out = []
+  if (args.clean === true) out.push('-Clean')
+  if (args.noPch === true) out.push('-NoPCH')
+  if (typeof args.singleFile === 'string' && args.singleFile.length > 0) {
+    out.push(`-SingleFile=${args.singleFile}`)
+    if (args.buildDependents === true) out.push('-SingleFileBuildDependents')
+  }
+  return out
+}

@@ -19,11 +19,11 @@
 import { defineTool } from '../lib/tool-kit.js'
 import { resolveEngineLayout, inspectUproject, readEngineAssociation, hostPlatform } from '../lib/engine.js'
 import { runProcess } from '../lib/process.js'
-import { decideBuildSuccess, parseCompileOutput, summarizeBuild, groupDiagnostics, describeBuildState } from '../lib/compile-parser.js'
+import { decideBuildSuccess, parseCompileOutput, summarizeBuild, groupDiagnostics, describeBuildState, compileModeArgs } from '../lib/compile-parser.js'
 import { looksLikeDllLock, mentionsLiveCoding, lockedFileFrom, describeLock, retryDelayMs, shouldRetry } from '../lib/dll-lock.js'
 import { pickDefaultTarget, buildTargetString } from '../lib/targets.js'
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { describeBusy } from '../lib/gate.js'
 import { readClaims, sessionIdOf, releaseAutoClaims } from '../lib/claims.js'
 import { compileMeta } from '../lib/ui-meta.js'
@@ -96,6 +96,25 @@ export function registerCompileTool(ctx, deps) {
       clean: {
         type: 'boolean',
         description: 'Rebuild from clean by passing -Clean to UnrealBuildTool. Defaults to false (incremental).',
+      },
+      singleFile: {
+        type: 'string',
+        description: 'Compile one source file instead of the whole target. Takes an absolute path to a '
+          + '.cpp or .h and passes -SingleFile=<path> to UBT. Single files always rebuild regardless of '
+          + 'timestamp and are NOT linked, so this cannot surface linker errors. Best-effort detection '
+          + 'refuses a path outside the project. Header files need buildDependents:true to recompile '
+          + 'the .cpp files that include them.',
+      },
+      buildDependents: {
+        type: 'boolean',
+        description: 'With singleFile: pass -SingleFileBuildDependents, so a header also rebuilds every '
+          + '.cpp that includes it. Defaults to false.',
+      },
+      noPch: {
+        type: 'boolean',
+        description: 'Pass -NoPCH to UnrealBuildTool. Off by default. Turn it on to expose includes that '
+          + 'a precompiled header was supplying implicitly — a file may compile in one configuration '
+          + 'and fail in another because of those hidden dependencies.',
       },
       ignoreOpenEditor: {
         type: 'boolean',
@@ -171,6 +190,9 @@ export function registerCompileTool(ctx, deps) {
           attempts: { type: 'integer', required: true },
           target: { type: 'string' },
           module: { type: 'string' },
+          singleFile: { type: 'string' },
+          singleFileMode: { type: 'boolean' },
+          noPch: { type: 'boolean' },
           flags: { type: 'array', items: { type: 'string' } },
           ignoredFlags: { type: 'array', items: { type: 'string' } },
           unclassified: {
@@ -338,6 +360,22 @@ export function registerCompileTool(ctx, deps) {
         return buildFailure(error)
       }
 
+      // A single file must be a real source file inside this project. UBT accepts a path from
+      // anywhere, so without this check a typo or a path from another project would compile a file
+      // that is not part of the target and report a verdict that has nothing to do with the build.
+      if (typeof args.singleFile === 'string' && args.singleFile.length > 0) {
+        const file = resolve(args.singleFile)
+        const sourceRoot = resolve(project.projectDir, 'Source')
+        if (!/\.(cpp|cc|cxx|h|hpp|inl)$/i.test(file) || !existsSync(file)) {
+          return buildFailure(new Error(
+            `singleFile must be an existing .cpp or .h file, got: ${args.singleFile}`))
+        }
+        if (!file.startsWith(sourceRoot + sep)) {
+          return buildFailure(new Error(
+            `singleFile must be inside ${sourceRoot}; got ${file}. Files outside this project's Source tree are not part of the target.`))
+        }
+      }
+
       // One-call usage: with no target, build the project's Editor target so the
       // caller gets a compiler verdict without reconstructing a UBT string.
       let targetString = args.target
@@ -425,7 +463,7 @@ export function registerCompileTool(ctx, deps) {
           // unknown target and fail immediately with almost no output.
           const targetParts = targetString.trim().split(/\s+/)
           const buildArgs = [...targetParts, project.absolute, '-WaitMutex', '-NoHotReload', '-NoLiveCoding', '-Progress']
-          if (args.clean === true) buildArgs.push('-Clean')
+          buildArgs.push(...compileModeArgs(args))
 
           let attempt = 0
           let result
@@ -546,6 +584,9 @@ export function registerCompileTool(ctx, deps) {
             success,
             buildState: buildState.state,
             buildHint: buildState.hint,
+            ...(typeof args.singleFile === 'string' && args.singleFile.length > 0
+              ? { singleFile: args.singleFile, singleFileMode: true } : {}),
+            ...(args.noPch === true ? { noPch: true } : {}),
             exitCode: result.exitCode ?? -1,
             timedOut: result.timedOut,
             durationMs: result.durationMs,
