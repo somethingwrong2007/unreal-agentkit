@@ -383,9 +383,14 @@ export function compileModeArgs(args) {
   // makefile and re-runs UHT plus the whole action graph on the next VS build. Align by default;
   // vsAlign:false keeps the raw UBT form when an agent deliberately wants it.
   if (args.vsAlign !== false) {
+    // Exactly VS's set: -FromMsBuild and -architecture. No -NoHotReload, -Progress or
+    // -NoLiveCoding — every extra argument is folded into the makefile fingerprint.
     out.push('-FromMsBuild')
     const arch = architectureForPlatform(args.platform)
     if (arch !== null) out.push(`-architecture=${arch}`)
+  } else {
+    // The raw UBT form, kept for callers that deliberately opt out of VS alignment.
+    out.push('-NoHotReload', '-NoLiveCoding', '-Progress')
   }
   if (args.clean === true) out.push('-Clean')
   if (args.noPch === true) out.push('-NoPCH')

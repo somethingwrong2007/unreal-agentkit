@@ -81,7 +81,7 @@ function tool(capture) {
 // 5) a normal build is VS-aligned by default
 {
   assert.deepEqual(compileModeArgs({}), ['-FromMsBuild', '-architecture=x64'])
-  assert.deepEqual(compileModeArgs({ vsAlign: false }), [])
+  assert.deepEqual(compileModeArgs({ vsAlign: false }), ['-NoHotReload', '-NoLiveCoding', '-Progress'])
   ok('a normal build adds the VS-alignment flags unless vsAlign is false')
 }
 
@@ -96,31 +96,44 @@ function tool(capture) {
 // 6) singleFile produces -SingleFile=<path>
 {
   const args = compileModeArgs({ singleFile: CPP, vsAlign: false })
-  assert.deepEqual(args, [`-SingleFile=${CPP}`])
+  assert.deepEqual(args, [...['-NoHotReload', '-NoLiveCoding', '-Progress'], `-SingleFile=${CPP}`])
   ok('singleFile becomes -SingleFile=<path>')
 }
 
 // 7) buildDependents only matters with singleFile
 {
-  assert.deepEqual(compileModeArgs({ buildDependents: true, vsAlign: false }), [], 'without singleFile it is inert')
+  assert.deepEqual(compileModeArgs({ buildDependents: true, vsAlign: false }), ['-NoHotReload', '-NoLiveCoding', '-Progress'], 'without singleFile it is inert')
   const args = compileModeArgs({ singleFile: CPP, buildDependents: true, vsAlign: false })
-  assert.deepEqual(args, [`-SingleFile=${CPP}`, '-SingleFileBuildDependents'])
+  assert.deepEqual(args, [...['-NoHotReload', '-NoLiveCoding', '-Progress'], `-SingleFile=${CPP}`, '-SingleFileBuildDependents'])
   ok('buildDependents appends -SingleFileBuildDependents only with singleFile')
 }
 
 // 8) noPch is independent and off by default
 {
-  assert.deepEqual(compileModeArgs({ noPch: false, vsAlign: false }), [])
-  assert.deepEqual(compileModeArgs({ noPch: true, vsAlign: false }), ['-NoPCH'])
-  assert.deepEqual(compileModeArgs({ singleFile: CPP, noPch: true, vsAlign: false }), ['-NoPCH', `-SingleFile=${CPP}`])
+  assert.deepEqual(compileModeArgs({ noPch: false, vsAlign: false }), ['-NoHotReload', '-NoLiveCoding', '-Progress'])
+  assert.deepEqual(compileModeArgs({ noPch: true, vsAlign: false }), [...['-NoHotReload', '-NoLiveCoding', '-Progress'], '-NoPCH'])
+  assert.deepEqual(compileModeArgs({ singleFile: CPP, noPch: true, vsAlign: false }), [...['-NoHotReload', '-NoLiveCoding', '-Progress'], '-NoPCH', `-SingleFile=${CPP}`])
   ok('noPch appends -NoPCH independently of singleFile')
 }
 
 // 9) all flags compose with clean
 {
   const args = compileModeArgs({ clean: true, noPch: true, singleFile: CPP, buildDependents: true, vsAlign: false })
-  assert.deepEqual(args, ['-Clean', '-NoPCH', `-SingleFile=${CPP}`, '-SingleFileBuildDependents'])
+  assert.deepEqual(args, [...['-NoHotReload', '-NoLiveCoding', '-Progress'], '-Clean', '-NoPCH', `-SingleFile=${CPP}`, '-SingleFileBuildDependents'])
   ok('clean, noPch and single-file flags compose in a stable order')
+}
+
+// 9b) VS alignment emits exactly VS's arguments, nothing extra
+{
+  // A full-build A/B on TrackSim showed that any extra flag (-NoHotReload, -Progress, -NoLiveCoding,
+  // -VeryVerbose) is folded into UBT's makefile fingerprint. Aligning only by adding VS's two flags
+  // is not enough — the tool's own flags must be absent in this mode.
+  const args = ['-WaitMutex', ...compileModeArgs({ platform: 'Win64' })]
+  assert.deepEqual(args, ['-WaitMutex', '-FromMsBuild', '-architecture=x64'])
+  assert.equal(args.includes('-NoHotReload'), false)
+  assert.equal(args.includes('-Progress'), false)
+  assert.equal(args.includes('-NoLiveCoding'), false)
+  ok('vsAlign emits VS arguments with no tool-specific extras')
 }
 
 // 10) the parser understands the -FromMsBuild log format
