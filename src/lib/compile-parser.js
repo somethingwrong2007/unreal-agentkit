@@ -64,7 +64,10 @@ export function parseCompileOutput(text) {
   // end of a line defeats every $-anchored pattern, which silently dropped real
   // errors. Strip it before matching.
   for (const rawLine of text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')) {
-    const line = rawLine.trimEnd()
+    // -FromMsBuild makes UBT prefix diagnostics with MSBuild's project number and `EXEC :`
+    // (`1>EXEC : error C2065: ...`). Without stripping those, every diagnostic is unclassifiable
+    // and a failed build looks like one that produced no output at all.
+    const line = rawLine.trimEnd().replace(/^\s*\d*>\s*/, '').replace(/^\s*EXEC\s*:\s*/i, '')
     if (line.trim().length === 0) continue
 
     const fileOnly = UBT_FILE_LINE.exec(line)
@@ -144,6 +147,19 @@ function parseLine(line, pendingFile) {
       severity: 'error',
       message: (bare.groups.message ?? '').trim(),
       ...(pendingFile !== undefined ? { file: cleanPath(pendingFile) } : {}),
+    }
+  }
+
+  // -FromMsBuild (MSBuild's `EXEC :` format) prints the file on one line and the diagnostic on the
+  // next, with no `file(line,col):` prefix on the error itself. MSVC_BARE catches `error C2065: ...`
+  // and attaches the file that UBT_FILE_LINE parked in pendingFile.
+  const msvcBare = /^(?<severity>fatal error|error|warning)\s+(?<code>[A-Z]{1,3}\d{3,5})\s*:\s*(?<message>.*)$/i.exec(line)
+  if (msvcBare !== null && msvcBare.groups !== undefined) {
+    return {
+      ...(pendingFile !== undefined ? { file: cleanPath(pendingFile) } : {}),
+      severity: normalizeSeverity(msvcBare.groups.severity ?? ''),
+      message: decodeUnrealText(msvcBare.groups.message ?? '').trim(),
+      code: msvcBare.groups.code,
     }
   }
 
@@ -362,6 +378,15 @@ export function summarizeBuild(input) {
 export function compileModeArgs(args) {
   /** @type {string[]} */
   const out = []
+  // Visual Studio invokes UBT with -FromMsBuild and -architecture=<arch>. UBT folds the command line
+  // into the makefile fingerprint, so a build whose arguments differ from VS invalidates the
+  // makefile and re-runs UHT plus the whole action graph on the next VS build. Align by default;
+  // vsAlign:false keeps the raw UBT form when an agent deliberately wants it.
+  if (args.vsAlign !== false) {
+    out.push('-FromMsBuild')
+    const arch = architectureForPlatform(args.platform)
+    if (arch !== null) out.push(`-architecture=${arch}`)
+  }
   if (args.clean === true) out.push('-Clean')
   if (args.noPch === true) out.push('-NoPCH')
   if (typeof args.singleFile === 'string' && args.singleFile.length > 0) {
@@ -369,4 +394,19 @@ export function compileModeArgs(args) {
     if (args.buildDependents === true) out.push('-SingleFileBuildDependents')
   }
   return out
+}
+
+/**
+ * The architecture Visual Studio passes for a platform.
+ *
+ * @param {string|undefined} platform
+ * @returns {string|null}
+ */
+function architectureForPlatform(platform) {
+  if (typeof platform !== 'string') return 'x64'
+  const p = platform.toLowerCase()
+  if (p === 'win64' || p === 'x64') return 'x64'
+  if (p === 'win32' || p === 'x86') return 'x86'
+  if (p === 'arm64') return 'arm64'
+  return null
 }

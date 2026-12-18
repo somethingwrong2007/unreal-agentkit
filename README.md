@@ -43,7 +43,7 @@ Builds are serialized per engine. UBT is single-instance per engine install, so 
 
 | tool | what it does |
 | --- | --- |
-| `ue_compile` | Build a target with UBT. Returns file/line/code diagnostics, groups them by file, decodes GBK output, and says so when a build fails without emitting a diagnostic. Reports `buildState` and `UE_ENGINE_BUSY`. `singleFile` compiles one file (no link, always rebuilt); `noPch` exposes includes a PCH was hiding. |
+| `ue_compile` | Build a target with UBT. Returns file/line/code diagnostics, groups them by file, decodes GBK output, and says so when a build fails without emitting a diagnostic. Reports `buildState` and `UE_ENGINE_BUSY`. By default it invokes UBT with the same `-FromMsBuild` and `-architecture` flags Visual Studio uses, so agent and VS builds share a makefile fingerprint instead of repeatedly invalidating it (`vsAlign:false` opts out). `singleFile` compiles one file (no link, always rebuilt); `noPch` exposes includes a PCH was hiding. |
 | `ue_editor_session` | Run `UnrealEditor-Cmd` with a commandlet or Python script. Checks the script path before starting the engine, because UE silently skips a missing script and exits 0. |
 | `ue_verify` | Run automation tests headlessly with a pass/fail list and the runtime errors that failed them. |
 | `ue_log` | List log files, read a slice with a resumable byte cursor, follow the live log, or summarise repeated messages. |

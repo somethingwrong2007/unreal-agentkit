@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { registerCompileTool } from '../src/tools/compile.js'
-import { compileModeArgs } from '../src/lib/compile-parser.js'
+import { compileModeArgs, parseCompileOutput } from '../src/lib/compile-parser.js'
 
 let checks = 0
 const ok = (label) => { checks += 1; console.log(`  ok  ${label}`) }
@@ -78,40 +78,61 @@ function tool(capture) {
   ok('the sample single-file target exists on disk')
 }
 
-// 5) no flags for a normal build
+// 5) a normal build is VS-aligned by default
 {
-  assert.deepEqual(compileModeArgs({}), [])
-  ok('a normal build adds no mode flags')
+  assert.deepEqual(compileModeArgs({}), ['-FromMsBuild', '-architecture=x64'])
+  assert.deepEqual(compileModeArgs({ vsAlign: false }), [])
+  ok('a normal build adds the VS-alignment flags unless vsAlign is false')
+}
+
+// 5b) architecture is derived from the platform, not hard-coded
+{
+  assert.deepEqual(compileModeArgs({ platform: 'Win64' }), ['-FromMsBuild', '-architecture=x64'])
+  assert.deepEqual(compileModeArgs({ platform: 'Win32' }), ['-FromMsBuild', '-architecture=x86'])
+  assert.deepEqual(compileModeArgs({ platform: 'Linux' }), ['-FromMsBuild'])
+  ok('architecture follows the platform and is omitted when unknown')
 }
 
 // 6) singleFile produces -SingleFile=<path>
 {
-  const args = compileModeArgs({ singleFile: CPP })
+  const args = compileModeArgs({ singleFile: CPP, vsAlign: false })
   assert.deepEqual(args, [`-SingleFile=${CPP}`])
   ok('singleFile becomes -SingleFile=<path>')
 }
 
 // 7) buildDependents only matters with singleFile
 {
-  assert.deepEqual(compileModeArgs({ buildDependents: true }), [], 'without singleFile it is inert')
-  const args = compileModeArgs({ singleFile: CPP, buildDependents: true })
+  assert.deepEqual(compileModeArgs({ buildDependents: true, vsAlign: false }), [], 'without singleFile it is inert')
+  const args = compileModeArgs({ singleFile: CPP, buildDependents: true, vsAlign: false })
   assert.deepEqual(args, [`-SingleFile=${CPP}`, '-SingleFileBuildDependents'])
   ok('buildDependents appends -SingleFileBuildDependents only with singleFile')
 }
 
 // 8) noPch is independent and off by default
 {
-  assert.deepEqual(compileModeArgs({ noPch: false }), [])
-  assert.deepEqual(compileModeArgs({ noPch: true }), ['-NoPCH'])
-  assert.deepEqual(compileModeArgs({ singleFile: CPP, noPch: true }), ['-NoPCH', `-SingleFile=${CPP}`])
+  assert.deepEqual(compileModeArgs({ noPch: false, vsAlign: false }), [])
+  assert.deepEqual(compileModeArgs({ noPch: true, vsAlign: false }), ['-NoPCH'])
+  assert.deepEqual(compileModeArgs({ singleFile: CPP, noPch: true, vsAlign: false }), ['-NoPCH', `-SingleFile=${CPP}`])
   ok('noPch appends -NoPCH independently of singleFile')
 }
 
 // 9) all flags compose with clean
 {
-  const args = compileModeArgs({ clean: true, noPch: true, singleFile: CPP, buildDependents: true })
+  const args = compileModeArgs({ clean: true, noPch: true, singleFile: CPP, buildDependents: true, vsAlign: false })
   assert.deepEqual(args, ['-Clean', '-NoPCH', `-SingleFile=${CPP}`, '-SingleFileBuildDependents'])
   ok('clean, noPch and single-file flags compose in a stable order')
+}
+
+// 10) the parser understands the -FromMsBuild log format
+{
+  // -FromMsBuild prefixes diagnostics with `1>EXEC : `. Without handling that, every error becomes
+  // unclassified and a failed VS-aligned build looks like one that produced no diagnostics.
+  const text = "Building...\n  1>EXEC : error C2065: 'x': undeclared identifier\nResult: Failed"
+  const parsed = parseCompileOutput(text)
+  assert.equal(parsed.counts.error, 1)
+  assert.equal(parsed.errors[0].code, 'C2065')
+  assert.match(parsed.errors[0].message, /undeclared identifier/)
+  ok('parseCompileOutput recognises EXEC : diagnostics from -FromMsBuild')
 }
 
 console.log(`\n${checks} checks passed`)

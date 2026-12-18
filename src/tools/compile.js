@@ -110,6 +110,12 @@ export function registerCompileTool(ctx, deps) {
         description: 'With singleFile: pass -SingleFileBuildDependents, so a header also rebuilds every '
           + '.cpp that includes it. Defaults to false.',
       },
+      vsAlign: {
+        type: 'boolean',
+        description: 'Invoke UBT with the same -FromMsBuild and -architecture flags Visual Studio uses, '
+          + 'so agent and VS builds share a makefile fingerprint and neither invalidates the other. '
+          + 'Defaults to true; set false for the raw UBT form.',
+      },
       noPch: {
         type: 'boolean',
         description: 'Pass -NoPCH to UnrealBuildTool. Off by default. Turn it on to expose includes that '
@@ -193,6 +199,7 @@ export function registerCompileTool(ctx, deps) {
           singleFile: { type: 'string' },
           singleFileMode: { type: 'boolean' },
           noPch: { type: 'boolean' },
+          vsAligned: { type: 'boolean' },
           flags: { type: 'array', items: { type: 'string' } },
           ignoredFlags: { type: 'array', items: { type: 'string' } },
           unclassified: {
@@ -587,6 +594,7 @@ export function registerCompileTool(ctx, deps) {
             ...(typeof args.singleFile === 'string' && args.singleFile.length > 0
               ? { singleFile: args.singleFile, singleFileMode: true } : {}),
             ...(args.noPch === true ? { noPch: true } : {}),
+            vsAligned: args.vsAlign !== false,
             exitCode: result.exitCode ?? -1,
             timedOut: result.timedOut,
             durationMs: result.durationMs,
