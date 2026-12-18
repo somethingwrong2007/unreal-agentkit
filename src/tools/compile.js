@@ -469,7 +469,11 @@ export function registerCompileTool(ctx, deps) {
           // Configuration`). Passing it as one quoted argument makes UBT see a single
           // unknown target and fail immediately with almost no output.
           const targetParts = targetString.trim().split(/\s+/)
-          const buildArgs = [...targetParts, project.absolute, '-WaitMutex', '-NoHotReload', '-NoLiveCoding', '-Progress']
+          // -NoLiveCoding is deliberately absent. It is folded into the makefile fingerprint —
+          // a full-build A/B on TrackSim reproduced "command line arguments changed" when adding it,
+          // then again when removing it, so an agent build and a VS build would keep invalidating
+          // each other's makefile. -FromMsBuild / -architecture / -WaitMutex / -VeryVerbose are not.
+          const buildArgs = [...targetParts, project.absolute, '-WaitMutex', '-NoHotReload', '-Progress']
           buildArgs.push(...compileModeArgs(args))
 
           let attempt = 0
